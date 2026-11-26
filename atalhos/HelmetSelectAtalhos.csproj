@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Helmet Select Hotkeys: small tray program that sends Ctrl+Alt+1…9 (with Premiere Pro in front) to the
+       Helmet Select panel over ws://localhost:8787. Targets .NET Framework 4.8, which comes with Windows 10/11,
+       so the .exe needs nothing installed and stays tiny. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>HelmetSelectHotkeys</AssemblyName>
+    <RootNamespace>HelmetSelect.Hotkeys</RootNamespace>
+    <ApplicationIcon>icone.ico</ApplicationIcon>
+    <Product>Helmet Select Hotkeys</Product>
+    <AssemblyTitle>Helmet Select Hotkeys</AssemblyTitle>
+    <Company>derpbizinoto</Company>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="icone.ico" LogicalName="icone.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- reference assemblies for .NET Framework 4.8 (build only; nothing extra ships with the .exe) -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

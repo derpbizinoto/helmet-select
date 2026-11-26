@@ -1,0 +1,413 @@
+/* Helmet Select — mesma identidade do Helmet Marker / DL / Cutter / Library (tema Clássico, Violet Terminal).
+   Tokens copiados do Helmet Library. Diferenças por ser UXP (não CEP), conforme a doc da Adobe:
+   - sem CSS grid (só flex), sem transições/animações, sem text-transform, sem background-clip:text;
+   - font-family não aceita genéricas (sans-serif, monospace): a lista termina em fontes reais. */
+
+@font-face { font-family: "Roboto"; src: url("../fonts/Roboto-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Roboto"; src: url("../fonts/Roboto-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Roboto"; src: url("../fonts/Roboto-SemiBold.ttf"); font-weight: 600; }
+@font-face { font-family: "Roboto"; src: url("../fonts/Roboto-Bold.ttf"); font-weight: 700; }
+
+
+:root {
+    --bg-primary: #100B18;
+    --bg-surface: #191222;
+    --bg-elevated: #221831;
+    --color-border: #34204D;
+    --color-hover-line: #4C3270;
+    /* linhas e contornos: #765496 (hover #9C74C2), escritos direto nas regras: o Premiere 26.5.2
+       não aplicou var(--line) nas bordas (desenhou a cor antiga) */
+    --color-primary: #8950D9;
+    --color-primary-hover: #7744BC;
+    --color-accent: #C8A8F5;
+    --text-primary: #F5F1FA;
+    --text-secondary: #B9A8CB;
+
+    --color-success: #64D6A2;
+    --color-warning: #F2C36B;
+    --color-danger: #FF6F91;
+
+    --window-bg: linear-gradient(180deg, #160F22 0%, #0C0812 100%);
+    --panel-fill: linear-gradient(180deg, #1E1529 0%, #150F1D 100%);
+    --card-fill: linear-gradient(160deg, #1F162B 0%, #17101F 100%);
+    --button-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0) 51%, rgba(0, 0, 0, 0.10) 100%);
+    --nav-selected: linear-gradient(90deg, #5B3592 0%, #3E2760 55%, #34204D 100%);
+
+    --font-ui: "Roboto", "Segoe UI", "Arial";
+    --font-brand: "Geo", "Roboto", "Segoe UI";
+    --font-mono: "Cascadia Mono", "Consolas";
+
+    --radius-sm: 6px;
+    --radius-btn: 8px;
+    --radius-lg: 10px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+}
+
+/* Rolagem: o painel tem altura fixa (a do Premiere); cabeçalho e barra de status ficam
+   parados e só a área do meio (.content) rola. Sem "height" no html, o body crescia junto
+   com o conteúdo e nada rolava. O ui/panel.js também acerta a altura do .content pela
+   janela, caso o UXP ignore estas porcentagens. */
+html { height: 100%; }
+
+body {
+    margin: 0;
+    overflow: hidden;
+    padding: 0;
+    /* cor sólida no meio do degradê --window-bg: o UXP redesenha degradês grandes a cada
+       passo da rolagem, o que pesa (fase 3, lag) */
+    background-color: #120C1A;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+/* ---------- cabeçalho ---------- */
+
+.app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+    background-color: #19121F;   /* meio do degradê --panel-fill (lag) */
+    border-bottom: 1px solid #765496;
+}
+.brand { display: flex; align-items: center; }
+.brand-logo { width: 34px; height: 28px; margin-right: var(--space-2); }
+h1 {
+    margin: 0;
+    font-family: var(--font-brand);
+    font-weight: 400;
+    font-size: 21px;
+    color: var(--text-primary);
+    letter-spacing: 0.2px;
+}
+.sub-info { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.lang { display: flex; flex-direction: column; align-items: flex-end; }
+.lang-label { font-size: 10px; color: var(--text-secondary); margin-bottom: 2px; }
+
+/* ---------- área principal ---------- */
+
+.content {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3);
+}
+.app-header, .status { flex-shrink: 0; }
+
+.card {
+    background-color: #1B1325;   /* meio do degradê --card-fill, pelo mesmo motivo */
+    border: 1px solid #765496;
+    border-radius: var(--radius-lg);
+    padding: 12px var(--space-4) var(--space-4);   /* em cima igual ao fechado: o título não pula ao abrir */
+    margin-bottom: var(--space-4);
+}
+.card-title { display: flex; align-items: center; height: 22px; font-size: 14px; font-weight: 600; margin-bottom: var(--space-3); color: var(--text-primary); }
+.group-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: var(--color-accent);
+    margin: 18px 0 var(--space-2);
+    padding-top: 14px;
+    border-top: 1px solid #765496;
+}
+.card-body > .group-label:first-child, .card > .group-label:first-child { margin-top: 0; padding-top: 0; border-top-width: 0; }
+.hint { font-size: 11px; line-height: 1.45; color: var(--text-secondary); opacity: 0.85; margin-top: 6px; }
+
+/* ---------- botões e campos ---------- */
+
+.btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-btn);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    color: var(--text-primary);
+}
+.btn-sm { height: 28px; padding: 0 var(--space-3); }
+.btn-primary { background: var(--button-sheen), var(--color-primary); color: #FFFFFF; }
+.btn-primary:hover { background: var(--button-sheen), var(--color-primary-hover); }
+.btn-secondary { background-color: var(--bg-surface); border-color: #765496; }
+.btn-secondary:hover { background-color: var(--bg-elevated); }
+.is-disabled { opacity: 0.45; }
+
+.input {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid #765496;
+    border-radius: var(--radius-btn);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    height: 28px;
+    padding: 0 var(--space-2);
+    margin: 0;
+    box-sizing: border-box;
+}
+.input:hover { border-color: #9C74C2; }
+.input:focus { border-color: var(--color-accent); }
+.input.num { width: 64px; }
+.input.full { width: 100%; box-sizing: border-box; }
+.input.wide { width: 220px; }
+.input.mid { width: 170px; }
+/* colunas dos cartões de edição: rótulo 90 + campo 260 (ou 150 + 100) + botão */
+.input.field { width: 260px; }
+.input.field-a { width: 150px; }
+.input.field-b { width: 100px; }
+.btn.w { width: 84px; padding: 0; }
+.chip.field-b { width: 100px; padding: 0; box-sizing: border-box; }
+
+.action-row { display: flex; align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }
+.action-row > * { margin-right: var(--space-2); }
+.action-row .hint { margin-top: 0; }
+.field-label { font-size: 12px; color: var(--text-secondary); }
+
+/* ---------- lista de marcadores ---------- */
+
+.toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
+.seq-info { font-size: 12px; color: var(--color-accent); font-weight: 500; }
+
+.list-sep { height: 1px; background-color: #765496; margin: 6px 0 var(--space-3); }
+.list-head, .row { display: flex; align-items: center; }
+.list-head {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding: 0 var(--space-2) var(--space-1);
+    border-bottom: 1px solid #765496;
+}
+.list { max-height: 340px; overflow-y: auto; }
+.row {
+    height: 24px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-primary);
+}
+.row:hover { background-color: rgba(137, 80, 217, 0.12); }
+.row.selected { background: var(--nav-selected); }
+
+.c { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-right: var(--space-2); }
+.c.swatch { width: 10px; height: 10px; min-width: 10px; border-radius: 5px; padding: 0; margin-right: var(--space-2); }
+.list-head .c.swatch { background-color: transparent; }
+.c.tc { width: 104px; min-width: 104px; font-family: var(--font-mono); }
+.c.tc.off { color: var(--color-warning); }
+.c.name { flex: 2; min-width: 40px; }
+.c.comment { flex: 3; min-width: 0; color: var(--text-secondary); }
+.c.type { width: 72px; min-width: 72px; color: var(--text-secondary); }
+.c.dur { width: 80px; min-width: 80px; font-family: var(--font-mono); color: var(--text-secondary); }
+.c.editing { overflow: visible; }
+.cell-input { width: 100%; height: 22px; }
+
+.empty { padding: var(--space-4) var(--space-2); font-size: 12px; color: var(--text-secondary); }
+
+.diag { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
+
+/* ---------- barra de status ---------- */
+
+.status {
+    padding: var(--space-2) var(--space-3);
+    font-size: 12px;
+    border-top: 1px solid #765496;
+    background-color: #19121F;
+    color: var(--text-secondary);
+    min-height: 16px;
+}
+.status.ok { color: var(--color-success); }
+.status.warn { color: var(--color-warning); }
+.status.error { color: var(--color-danger); font-weight: 600; }
+
+/* ================= fase 1 ================= */
+
+/* título em imagem (Geo + degradê): o UXP não carrega a fonte por @font-face nem faz
+   degradê em texto, então o nome vem pronto em img/title.png */
+.brand-title { display: block; width: 153px; height: 14px; margin-bottom: 4px; }
+
+.row-tools { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.row-tools > * { margin-top: 0 !important; margin-right: 10px; margin-bottom: 6px; align-self: center; }
+.grow { flex: 1 1 140px; min-width: 120px; }
+.sep { width: 1px; height: 18px; background-color: #765496; }
+.row-tools .sep, .edit-row .sep { margin-left: 4px; margin-right: 14px; }
+
+.btn-ghost { background-color: transparent; color: var(--text-secondary); border-color: #765496; }
+.btn-ghost:hover { color: var(--text-primary); background-color: var(--color-border); }
+.btn-danger { background: var(--button-sheen), var(--color-danger); color: var(--bg-primary); }
+.btn-danger:hover { background: var(--button-sheen), #F2557C; }
+
+/* botões que ligam/desligam (no lugar de checkbox) */
+.chips { display: flex; align-items: center; flex-wrap: wrap; }
+.chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    padding: 0 var(--space-3);
+    border-radius: 14px;
+    border: 1px solid #765496;
+    background-color: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+}
+.chip:hover { border-color: #9C74C2; color: var(--text-primary); }
+.chip.on { background: var(--nav-selected); border-color: var(--color-primary); color: var(--text-primary); }
+.color-chip { width: 30px; padding: 0; margin-right: 6px; display: flex; align-items: center; justify-content: center; }
+.color-chip .dot { width: 12px; height: 12px; border-radius: 6px; }
+
+.row.anchor { border: 1px solid var(--color-accent); }
+
+.counts { font-size: 12px; color: var(--color-accent); margin-top: var(--space-3); }
+
+.edit-row { display: flex; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.edit-row > * { margin-top: 0 !important; margin-right: 10px; margin-bottom: 6px; align-self: center; }
+.edit-label { width: 90px; min-width: 90px; font-size: 12px; color: var(--text-secondary); }
+.preview { font-size: 11px; color: var(--text-secondary); }
+.edit-row .preview { flex: 1 1 120px; }
+
+.confirm {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-danger);
+    border-radius: var(--radius-btn);
+    background-color: rgba(255, 111, 145, 0.10);
+    font-size: 12px;
+}
+.confirm > * { margin-top: 0 !important; margin-right: 10px; align-self: center; }
+
+.hint.top { margin-top: 0; margin-bottom: var(--space-3); }
+.warnings { font-size: 12px; color: var(--color-warning); margin-top: var(--space-2); }
+.text-preview {
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    max-height: 160px;
+    overflow-y: auto;
+    border: 1px solid #765496;
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    color: var(--text-primary);
+}
+
+/* ================= fase 3 ================= */
+.textarea {
+    display: block;
+    width: 100%;
+    height: 90px;
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    box-sizing: border-box;
+    font-family: var(--font-mono);
+    font-size: 11px;
+}
+
+/* cartões recolhíveis */
+.card.collapsed { padding-bottom: 12px; }
+.card.collapsed .card-title { margin-bottom: 0; }
+.card-title:hover { color: var(--color-accent); }
+.card-arrow { color: var(--color-accent); font-size: 10px; width: 16px; }
+
+.legend-row { display: flex; align-items: center; margin-top: var(--space-2); }
+.legend-row > * { margin-top: 0 !important; align-self: center; }
+.legend-row .dot { width: 10px; height: 10px; min-width: 10px; border-radius: 5px; margin-right: var(--space-2); }
+.legend-row .field-label { width: 72px; min-width: 72px; margin-right: 10px; }   /* bolinha 18 + 72 = 90, como os rótulos */
+
+/* painel estreito: some a coluna Duração e o tipo encolhe (o resto continua legível) */
+@media (max-width: 520px) {
+    .c.dur { display: none; }
+    .c.type { width: 64px; min-width: 64px; }
+    .edit-label { width: 70px; min-width: 70px; }
+}
+
+/* ================= Helmet Select, fase 1 ================= */
+.brand-title { width: 137px; }
+.text-preview.log { max-height: 240px; }
+.toolbar .hint { margin-top: 0; text-align: right; }
+
+/* lista de itens */
+.item-list { max-height: 360px; overflow-y: auto; border-top: 1px solid #765496; padding-top: 6px; }
+.item-row {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 4px var(--space-2);
+    margin-bottom: 2px;
+    border-radius: var(--radius-sm);
+}
+.item-row:hover { background-color: rgba(137, 80, 217, 0.14); }
+.item-row.selected { background: var(--nav-selected); }
+.hotkey {
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    margin-right: 10px;
+    border-radius: 6px;
+    border: 1px solid var(--color-accent);
+    color: var(--color-accent);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.hotkey.none { border-color: transparent; }
+.item-text { flex: 1 1 0; min-width: 0; }
+.item-name { font-size: 13px; font-weight: 500; color: var(--text-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.item-info { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.item-edit { margin-left: var(--space-2); }
+.toolbar .btn { margin-left: var(--space-2); }
+
+/* selecionar vários */
+.pick-bar { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.pick-bar > * { margin-right: 8px; margin-top: 4px; }
+.pick-box {
+    width: 16px;
+    min-width: 16px;
+    height: 16px;
+    margin-right: 10px;
+    border-radius: 4px;
+    border: 1px solid var(--color-accent);
+    color: var(--bg-primary);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pick-box.on { background: var(--color-accent); }
+.item-row.picked { background: var(--nav-selected); }
+
+/* item escolhido para editar */
+.editor {
+    margin-top: var(--space-3);
+    padding: 10px var(--space-3);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-btn);
+}
+.editor-head { display: flex; align-items: center; justify-content: space-between; }
+.editor-title { font-size: 13px; font-weight: 600; color: var(--color-accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+@media (max-width: 460px) {
+    .toolbar .hint { display: none; }
+    .input.field { width: 170px; }
+}
+
+/* ================= Helmet Select, fase 2 ================= */
+.seq-info.path { word-break: break-all; margin-bottom: 4px; }
+#editMedia, #trackNames { flex: 1 1 160px; }
+#copyMediaState { margin-left: 4px; }

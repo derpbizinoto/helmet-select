@@ -1,0 +1,120 @@
+// premiere/files.js — Helmet Select
+// Arquivos e pastas pelo UXP (require("uxp").storage.localFileSystem):
+//   getFolder()                     escolher pasta (janela do Windows)
+//   createPersistentToken / getEntryForPersistentToken   lembrar a pasta escolhida
+//   getEntryWithUrl("file:/C:/...") abrir um arquivo qualquer pelo caminho (precisa de
+//                                   "localFileSystem": "fullAccess" no manifest)
+//   Entry.copyTo(pasta, { overwrite }), Folder.getEntries / getEntry / createFolder / createFile
+var HSFiles = (function () {
+    "use strict";
+
+    function lfs() { return require("uxp").storage.localFileSystem; }
+
+    function join(folder, name) {
+        var base = typeof folder === "string" ? folder : folder.nativePath;
+        return String(base).replace(/[\\\/]+$/, "") + "\\" + name;
+    }
+
+    // Pasta "name" dentro de "parent"; cria se não existir.
+    async function sub(parent, name) {
+        var e = null;
+        try { e = await parent.getEntry(name); } catch (err) { e = null; }
+        if (e && e.isFolder) return e;
+        return await parent.createFolder(name);
+    }
+
+    async function child(parent, name) {
+        try { return await parent.getEntry(name); } catch (e) { return null; }
+    }
+
+    // Arquivo ou pasta pelo caminho completo do Windows. null se não existir (ou sem permissão).
+    async function entryAt(path) {
+        var p = String(path || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!p) return null;
+        var tries = ["file:/" + p, "file:///" + p, "file:/" + encodeURI(p)];
+        for (var i = 0; i < tries.length; i++) {
+            try {
+                var e = await lfs().getEntryWithUrl(tries[i]);
+                if (e) return e;
+            } catch (err) { /* tenta o próximo formato */ }
+        }
+        return null;
+    }
+
+    async function readText(folder, name) {
+        var f = await child(folder, name);
+        if (!f || f.isFolder) return "";
+        try { return String(await f.read()); } catch (e) { return ""; }
+    }
+
+    async function writeText(folder, name, text) {
+        var f = await folder.createFile(name, { overwrite: true });
+        await f.write(text);
+    }
+
+    async function copyFile(entry, destFolder) {
+        await entry.copyTo(destFolder, { overwrite: true });
+        return join(destFolder, entry.name);
+    }
+
+    // Copia a pasta inteira (com subpastas) para dentro de destParent, com o nome "name".
+    // keepExisting: arquivo que já existe no destino fica como está (ele pode estar em uso pelo
+    // Premiere, e sobrescrever daria "resource busy or locked").
+    async function copyFolder(src, destParent, name, onFile, keepExisting) {
+        var dest = await sub(destParent, name || src.name);
+        var list = (await src.getEntries()) || [];
+        for (var i = 0; i < list.length; i++) {
+            var e = list[i];
+            if (e.isFolder) { await copyFolder(e, dest, e.name, onFile, keepExisting); continue; }
+            if (keepExisting && await child(dest, e.name)) { if (onFile) onFile(e.name, true); continue; }
+            if (onFile) onFile(e.name, false);
+            await e.copyTo(dest, { overwrite: true });
+        }
+        return dest;
+    }
+
+    async function isEmpty(folder) {
+        try { return !((await folder.getEntries()) || []).length; } catch (e) { return false; }
+    }
+
+    // ---------- pasta escolhida pelo usuário ----------
+    async function pickFolder() {
+        return await lfs().getFolder();
+    }
+    async function tokenFor(folder) {
+        return await lfs().createPersistentToken(folder);
+    }
+    // O token continua devolvendo a pasta mesmo depois que ela foi apagada; por isso confere
+    // se dá para listar o conteúdo (pasta apagada dá "no such file or directory").
+    async function folderExists(folder) {
+        if (!folder || !folder.isFolder) return false;
+        try { await folder.getEntries(); return true; } catch (err) { return false; }
+    }
+    async function folderFromToken(token) {
+        if (!token) return null;
+        try {
+            var e = await lfs().getEntryForPersistentToken(token);
+            return (await folderExists(e)) ? e : null;
+        } catch (err) { return null; }
+    }
+    async function dataFolder() {
+        return await lfs().getDataFolder();
+    }
+
+    return {
+        join: join,
+        sub: sub,
+        child: child,
+        entryAt: entryAt,
+        readText: readText,
+        writeText: writeText,
+        copyFile: copyFile,
+        copyFolder: copyFolder,
+        isEmpty: isEmpty,
+        pickFolder: pickFolder,
+        tokenFor: tokenFor,
+        folderExists: folderExists,
+        folderFromToken: folderFromToken,
+        dataFolder: dataFolder
+    };
+})();

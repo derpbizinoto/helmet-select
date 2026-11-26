@@ -1,0 +1,42 @@
+# Dependências e builds
+node_modules/
+dist/
+build/
+*.zxp
+*.zip
+
+# Certificados e chaves de assinatura — NUNCA versionar
+*.p12
+*.pfx
+*.key
+*.pem
+*.crt
+*.cer
+
+# Páginas de teste no navegador (criadas e apagadas durante o desenvolvimento)
+plugin/__mock.js
+plugin/__demo.html
+plugin/__pre.js
+plugin/__after.js
+plugin/__shot.html
+
+# Temporários
+*.tmp
+*.log
+*.bak
+
+# Lixo do sistema/editores
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Programa de atalhos (builds do .NET)
+atalhos/bin/
+atalhos/obj/
+atalhos-testes/bin/
+atalhos-testes/obj/
+copiar-para-premiere.bat
+TESTES-*.md
+HelmetSelect-*/

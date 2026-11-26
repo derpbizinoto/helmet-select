@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Helmet Select</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <header class="app-header" id="appHeader">
+        <div class="brand">
+            <img class="brand-logo" src="img/logo.png" alt="" width="34" height="28" />
+            <div class="brand-text">
+                <img class="brand-title" src="img/title.png" alt="HELMET SELECT" width="137" height="14" />
+                <div class="sub-info" id="version"></div>
+            </div>
+        </div>
+        <div class="lang">
+            <span class="lang-label">Language / Idioma</span>
+            <select id="langSelect" class="input">
+                <option value="en">English</option>
+                <option value="pt">Português</option>
+            </select>
+        </div>
+    </header>
+
+    <main class="content" id="content">
+
+        <!-- ================= biblioteca ================= -->
+        <section class="card" data-card="library">
+            <div class="card-title">Biblioteca</div>
+            <div class="row-tools">
+                <span class="field-label">Perfil</span>
+                <select id="profileSelect" class="input mid"></select>
+                <input id="searchBox" class="input grow" type="text" placeholder="Buscar" />
+            </div>
+            <div class="toolbar">
+                <div class="seq-info" id="listCount"></div>
+                <div class="hint" id="listHint">Clique num item para usar no playhead · teclas 1 a 9 com o painel em foco</div>
+                <div role="button" id="btnPickMode" class="btn btn-ghost btn-sm">Selecionar vários</div>
+            </div>
+            <div class="pick-bar" id="pickBar">
+                <span class="field-label" id="pickCount"></span>
+                <div role="button" id="btnPickAll" class="btn btn-secondary btn-sm">Todos</div>
+                <div role="button" id="btnPickNone" class="btn btn-secondary btn-sm">Nenhum</div>
+                <div role="button" id="btnPickDelete" class="btn btn-danger btn-sm">Apagar selecionados</div>
+                <div role="button" id="btnPickDone" class="btn btn-ghost btn-sm">Concluir</div>
+            </div>
+            <div class="item-list" id="itemList"></div>
+
+            <div class="editor" id="editor">
+                <div class="editor-head">
+                    <div class="editor-title" id="editorTitle"></div>
+                    <div role="button" id="btnCloseEditor" class="btn btn-ghost btn-sm">Fechar</div>
+                </div>
+                <div class="edit-row">
+                    <span class="edit-label">Nome</span>
+                    <input id="editName" class="input field" type="text" />
+                    <div role="button" id="btnRename" class="btn btn-secondary btn-sm">Renomear</div>
+                </div>
+                <div class="edit-row">
+                    <span class="edit-label">Perfil</span>
+                    <select id="editProfile" class="input field"></select>
+                    <div role="button" id="btnMove" class="btn btn-secondary btn-sm">Mover</div>
+                </div>
+                <div class="edit-row">
+                    <span class="edit-label">Atalho</span>
+                    <select id="editHotkey" class="input field"></select>
+                </div>
+                <div class="edit-row" id="rowMembers">
+                    <span class="edit-label">Itens do grupo</span>
+                    <span class="preview" id="editMembers"></span>
+                </div>
+                <div class="edit-row" id="rowGroup">
+                    <span class="edit-label">Grupo aleatório</span>
+                    <select id="editGroup" class="input field"></select>
+                </div>
+                <div class="edit-row" id="rowMedia">
+                    <span class="edit-label">Mídia</span>
+                    <span class="preview" id="editMedia"></span>
+                    <div role="button" id="btnCopyMedia" class="btn btn-secondary btn-sm">Copiar para a biblioteca</div>
+                </div>
+                <div class="edit-row" id="rowVideoTrack">
+                    <span class="edit-label">Faixa de vídeo</span>
+                    <input id="editVideoTrack" class="input field" type="text" placeholder="Nome da faixa (opcional)" />
+                </div>
+                <div class="edit-row" id="rowAudioTrack">
+                    <span class="edit-label">Faixa de áudio</span>
+                    <input id="editAudioTrack" class="input field" type="text" placeholder="Nome da faixa (opcional)" />
+                    <div role="button" id="btnSaveTracks" class="btn btn-secondary btn-sm">Salvar faixas</div>
+                </div>
+                <div class="edit-row" id="rowWhole">
+                    <span class="edit-label">Ao colar</span>
+                    <select id="editWhole" class="input field"></select>
+                </div>
+                <div class="edit-row" id="rowWholeHint">
+                    <span class="edit-label"></span>
+                    <span class="preview">Sequência inteira abre o item no Monitor de origem: você cola com . (Sobrepor) ou , (Inserir) e as transições vêm com todos os ajustes. Deixe desligado o botão da timeline que insere sequências como aninhamento.</span>
+                </div>
+                <div class="edit-row" id="rowTransition">
+                    <span class="edit-label">Transição</span>
+                    <select id="editTransition" class="input field"></select>
+                </div>
+                <div class="edit-row" id="rowTransitionOpts">
+                    <span class="edit-label">Duração (quadros)</span>
+                    <input id="editTransFrames" class="input field" type="number" min="1" max="600" step="1" />
+                    <select id="editTransWhere" class="input field"></select>
+                    <div role="button" id="btnSaveTransition" class="btn btn-secondary btn-sm">Salvar transição</div>
+                </div>
+                <div class="edit-row" id="rowTransitionAlign">
+                    <span class="edit-label">Alinhamento no corte</span>
+                    <select id="editTransAlign" class="input field"></select>
+                </div>
+                <div class="edit-row" id="rowTransitionHint">
+                    <span class="edit-label"></span>
+                    <span class="preview">No modo clipe a clipe, o painel não consegue ler as transições do item: escolha aqui a que ele aplica ao colar.</span>
+                </div>
+                <div class="edit-row" id="rowReadTracks">
+                    <span class="edit-label"></span>
+                    <div role="button" id="btnReadTracks" class="btn btn-ghost btn-sm">Ver nomes das faixas</div>
+                    <span class="preview" id="trackNames"></span>
+                </div>
+                <div class="edit-row">
+                    <span class="edit-label"></span>
+                    <div role="button" id="btnDelete" class="btn btn-ghost btn-sm">Apagar item</div>
+                </div>
+            </div>
+
+            <div class="confirm" id="confirmBar">
+                <span id="confirmText"></span>
+                <div role="button" id="btnConfirmYes" class="btn btn-danger btn-sm">Confirmar</div>
+                <div role="button" id="btnConfirmNo" class="btn btn-secondary btn-sm">Cancelar</div>
+            </div>
+        </section>
+
+        <!-- ================= salvar ================= -->
+        <section class="card" data-card="save">
+            <div class="card-title">Salvar seleção</div>
+            <div class="row-tools">
+                <input id="itemName" class="input grow" type="text" placeholder="Nome do item" />
+                <div role="button" id="btnSave" class="btn btn-primary">Salvar seleção</div>
+            </div>
+            <div class="hint">Selecione os clipes na timeline e deixe o playhead onde o item deve começar. O item entra no perfil escolhido acima. O seu projeto é salvo durante o processo.</div>
+            <div class="row-tools">
+                <div class="chips">
+                    <div role="button" id="chipCopyMedia" class="chip">Copiar mídia junto</div>
+                </div>
+                <span class="field-label" id="copyMediaState"></span>
+            </div>
+            <div class="hint">Copiar mídia junto: os vídeos e áudios do item são copiados para a pasta da biblioteca. Ocupa mais espaço, mas o item funciona em outro computador. Vale para o perfil escolhido.</div>
+            <div class="row-tools">
+                <div role="button" id="btnNewGroup" class="btn btn-secondary btn-sm">Criar grupo aleatório</div>
+            </div>
+            <div class="hint">Grupo aleatório: usa o nome acima. A cada uso, ele sorteia um dos itens do grupo (bom para variar efeitos sonoros). Para pôr um item no grupo, abra o Editar do item.</div>
+        </section>
+
+        <!-- ================= opções ================= -->
+        <section class="card" data-card="options">
+            <div class="card-title">Ao usar um item</div>
+            <div class="row-tools">
+                <div class="chips">
+                    <div role="button" id="chipModeClips" class="chip">Colar clipes</div>
+                    <div role="button" id="chipModeEffects" class="chip">Só efeitos (experimental)</div>
+                </div>
+            </div>
+            <div class="hint">Só efeitos: em vez de colar os clipes, copia os efeitos, valores e keyframes dos clipes do item para os clipes selecionados na timeline. Curvas do Lumetri e LUTs não são copiadas. Animações em curva viram vários keyframes lineares que reproduzem o movimento.</div>
+            <div class="row-tools">
+                <div class="chips">
+                    <div role="button" id="chipFit" class="chip">Ajustar até o próximo corte</div>
+                    <div role="button" id="chipEach" class="chip">Em cada clipe selecionado</div>
+                </div>
+            </div>
+            <div class="hint">Ajustar até o próximo corte: os clipes do item terminam no próximo corte da timeline (só com Sobrepor). Em cada clipe selecionado: o item entra no começo de cada clipe selecionado, em vez do playhead; com o ajuste ligado, termina no fim daquele clipe.</div>
+            <div class="row-tools">
+                <div class="chips">
+                    <div role="button" id="chipOverwrite" class="chip">Sobrepor</div>
+                    <div role="button" id="chipInsert" class="chip">Inserir (empurrar)</div>
+                </div>
+            </div>
+            <div class="row-tools">
+                <span class="field-label">Subir faixas</span>
+                <span class="field-label">V</span>
+                <input id="vOffset" class="input num" type="number" min="0" max="20" />
+                <span class="field-label">A</span>
+                <input id="aOffset" class="input num" type="number" min="0" max="20" />
+            </div>
+            <div class="hint">Sobrepor: os clipes entram por cima do que estiver lá. Inserir: tudo o que está depois do ponto anda para a direita, em todas as faixas (um clipe cortado pelo ponto não é dividido: o item cobre um pedaço dele). Subir faixas: 1 coloca tudo uma faixa acima.</div>
+        </section>
+
+        <!-- ================= perfis ================= -->
+        <section class="card" data-card="profiles">
+            <div class="card-title">Perfis</div>
+            <div class="row-tools">
+                <input id="profileName" class="input grow" type="text" placeholder="Nome do perfil" />
+                <div role="button" id="btnProfileNew" class="btn btn-secondary btn-sm">Criar</div>
+                <div role="button" id="btnProfileRename" class="btn btn-secondary btn-sm">Renomear</div>
+                <div role="button" id="btnProfileDelete" class="btn btn-ghost btn-sm">Apagar</div>
+            </div>
+            <div class="hint">Renomear e Apagar valem para o perfil escolhido na Biblioteca.</div>
+            <div class="row-tools">
+                <div role="button" id="btnExport" class="btn btn-secondary btn-sm">Exportar perfil</div>
+                <div role="button" id="btnImport" class="btn btn-secondary btn-sm">Importar perfil</div>
+            </div>
+            <div class="hint">Exportar cria uma pasta com os itens do perfil escolhido e a mídia deles, pronta para mandar para outra pessoa. Importar lê uma pasta dessas e cria um perfil novo.</div>
+        </section>
+
+        <!-- ================= pasta da biblioteca ================= -->
+        <section class="card" data-card="folder">
+            <div class="card-title">Pasta da biblioteca</div>
+            <div class="seq-info path" id="libPath"></div>
+            <div class="row-tools">
+                <div role="button" id="btnChooseFolder" class="btn btn-secondary btn-sm">Escolher pasta</div>
+                <div role="button" id="btnDefaultFolder" class="btn btn-ghost btn-sm">Usar a pasta padrão</div>
+                <div role="button" id="btnReload" class="btn btn-ghost btn-sm">Recarregar</div>
+            </div>
+            <div class="row-tools">
+                <div role="button" id="btnOpenItems" class="btn btn-secondary btn-sm">Abrir a pasta de itens</div>
+            </div>
+            <div class="row-tools">
+                <div role="button" id="btnCleanItems" class="btn btn-secondary btn-sm">Limpar a pasta de itens</div>
+                <div role="button" id="btnEmptyTrash" class="btn btn-secondary btn-sm">Esvaziar a lixeira</div>
+            </div>
+            <div class="hint" id="cleanHint">Limpar a pasta de itens: manda para a lixeira os arquivos que nenhum item da biblioteca usa mais (restos de itens apagados). Os itens da biblioteca ficam intactos. Esvaziar a lixeira: apaga de vez os arquivos da lixeira do Helmet Select. Arquivos em uso no projeto aberto ficam; feche o Premiere e tente de novo.</div>
+            <div class="hint">Escolha uma pasta do Google Drive ou do OneDrive para usar a mesma biblioteca em dois computadores. Se a pasta já tiver uma biblioteca do Helmet Select, ela é aberta. Se não, a biblioteca atual é copiada para lá. Não use o mesmo perfil em dois computadores ao mesmo tempo.</div>
+        </section>
+
+        <!-- ================= log ================= -->
+        <section class="card" data-card="log">
+            <div class="card-title">Log</div>
+            <div class="row-tools">
+                <div role="button" id="btnCopyLog" class="btn btn-secondary btn-sm">Copiar log</div>
+                <div role="button" id="btnClearLog" class="btn btn-ghost btn-sm">Limpar</div>
+            </div>
+            <div class="text-preview log" id="log"></div>
+        </section>
+
+    </main>
+
+    <div class="status" id="status"></div>
+
+    <script src="core/version.js"></script>
+    <script src="strings/i18n.js"></script>
+    <script src="core/library.js"></script>
+    <script src="core/recipe.js"></script>
+    <script src="premiere/files.js"></script>
+    <script src="premiere/ppro.js"></script>
+    <script src="premiere/effects.js"></script>
+    <script src="ui/panel.js"></script>
+</body>
+</html>
