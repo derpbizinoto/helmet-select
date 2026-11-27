@@ -8,6 +8,8 @@ Uma biblioteca de seleções da timeline para reaproveitar. Selecione clipes na 
 
 Gratuito e de código aberto ([licença MIT](LICENSE)).
 
+<img src="docs/screenshots/pt/painel.png" alt="Painel do Helmet Select" width="420">
+
 **[⬇ Baixar a versão mais recente](https://github.com/derpbizinoto/helmet-select/releases/latest)**: Premiere Pro no Windows.
 
 ---

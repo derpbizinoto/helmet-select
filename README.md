@@ -8,6 +8,8 @@ A library of timeline selections you can reuse. Select clips in the timeline, cl
 
 Free and open source ([MIT license](LICENSE)).
 
+<img src="docs/screenshots/en/painel.png" alt="Helmet Select panel" width="420">
+
 **[⬇ Download the latest version](https://github.com/derpbizinoto/helmet-select/releases/latest)**: Premiere Pro on Windows.
 
 ---
