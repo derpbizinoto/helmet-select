@@ -303,11 +303,13 @@ var HSPremiere = (function () {
 
     // opts: { insert, vOffset, aOffset, fit (ajustar até o próximo corte), each (em cada clipe
     // selecionado) }.
+    // source: de onde vêm as transições: { manual: true } (a do Editar) ou { transitions, fileClips }
+    // (lidas do .prproj; transitions null = não deu para ler).
     // Ajustar até o corte: na MESMA transação (um Ctrl+Z), o fim dos clipes do molde é mudado,
     // os clipes são duplicados e o fim do molde volta ao que era. Assim o Sobrepor não apaga
     // nada depois do corte. Se o Premiere duplicar sem respeitar o fim novo, o painel corrige
     // depois, numa segunda transação (então seriam dois Ctrl+Z).
-    async function insertItem(ctx, item, path, opts, log) {
+    async function insertItem(ctx, item, path, opts, source, log) {
         var a = ppro();
         var tpl = await prepareTemplate(ctx, item, path, log);
         var seq = tpl.seq;
@@ -376,7 +378,7 @@ var HSPremiere = (function () {
             // Inserir nativo: do último lugar para o primeiro (inserir num lugar não mexe nos anteriores).
             // Empurrar todas: do primeiro para o último, somando o que já foi empurrado.
             var order = places.slice().sort(function (x, y) { return native ? y.at - x.at : x.at - y.at; });
-            order.forEach(function (p) {
+            order.forEach(function (p, place) {
                 var at = p.at + (opts.insert && !native ? shift : 0);
                 var offset = at - anchor;
                 if (opts.insert && !native) {
@@ -397,7 +399,7 @@ var HSPremiere = (function () {
                 info.forEach(function (x, i) {
                     if (plan && plan[i].skip) return;
                     list.push(function () { return editor.createCloneTrackItemAction(x.item, ticks(offset), vOff, aOff, false, !!(opts.insert && native)); });
-                    expected.push({ kind: x.kind, track: x.track + (x.kind === "video" ? vOff : aOff), start: x.startTicks + offset, cut: p.cut, src: i });
+                    expected.push({ kind: x.kind, track: x.track + (x.kind === "video" ? vOff : aOff), start: x.startTicks + offset, cut: p.cut, src: i, place: place });
                 });
                 changed.forEach(function (c) { list.push(function () { return c.x.item.createSetEndAction(ticks(c.x.endTicks)); }); });
             });
@@ -457,11 +459,11 @@ var HSPremiere = (function () {
             }
         }
 
-        // transição de vídeo do item: duplicar os clipes não traz as transições, então o painel
-        // aplica a escolhida no Editar nos clipes colados (mais um Ctrl+Z)
-        var trans = { found: 0, added: 0, failed: 0, unset: false };
-        try { trans = await pasteTransitions(ctx, seq, item, info, plan.expected, fresh, tol, log); }
-        catch (e) { log("AVISO: transições: " + e.message); }
+        // duplicar os clipes não traz as transições: o painel recria as do item (ou a escolhida no
+        // Editar) nos clipes colados (mais um Ctrl+Z)
+        var trans = null;
+        try { trans = await pasteTransitions(ctx, item, source, info, plan.expected, fresh, places.length, tol, log); }
+        catch (e) { log("AVISO: transições: " + e.message); trans = { error: e.message }; }
 
         // os clipes novos ficam selecionados (para o Ctrl+L), se o Premiere deixar. Em "cada clipe
         // selecionado", a seleção de antes fica (para poder usar outro item nos mesmos lugares).
@@ -474,26 +476,18 @@ var HSPremiere = (function () {
     }
 
     // ---------- transições de vídeo ----------
-    // Referência oficial (25.6): VideoTrack.getTrackItems(TrackItemType.TRANSITION, false),
-    // TransitionFactory.createVideoTransition(matchName) / getVideoTransitionMatchNames(),
-    // AddTransitionOptions (setApplyToStart, setDuration, setForceSingleSided),
+    // Referência oficial (25.6): TransitionFactory.createVideoTransition(matchName) /
+    // getVideoTransitionMatchNames(), AddTransitionOptions (setApplyToStart, setDuration,
+    // setForceSingleSided, setTransitionAlignment),
     // VideoClipTrackItem.createAddVideoTransitionAction(transição, opções).
-    // A lista de transições devolve uma entrada por transição, mas cada uma vem null: não dá para
-    // LER qual é nem onde está, e a transição criada não deixa mudar os controles. Por isso a
-    // transição é escolhida no Editar do item (item.transition) e a leitura só conta quantas
-    // existem, para avisar. Transições de áudio: a API não tem nada.
-    async function countTransitions(seq, log) {
-        var type = constant("TrackItemType", "TRANSITION", 2);
-        var n = 0;
-        try {
-            var nv = await seq.getVideoTrackCount();
-            for (var v = 0; v < nv; v++) {
-                var t = await seq.getVideoTrack(v);
-                var list = (await val(t.getTrackItems(type, false))) || [];
-                n += list.length;
-            }
-        } catch (e) { log("transições: não consegui contar (" + e.message + ")"); }
-        return n;
+    // A API devolve null para cada transição da timeline: não dá para LER qual é nem onde está. Por
+    // isso elas são lidas do .prproj do item (core/prproj.js) e recriadas nos clipes colados, com
+    // qual, onde, duração e alinhamento. Os controles voltam ao padrão: a API não deixa mudar os de
+    // uma transição criada. Transições de áudio: a API não tem nada.
+
+    // As transições do .prproj de um item (veja HSPrproj.read). Guardado enquanto o arquivo não mudar.
+    function readItemTransitions(item, path) {
+        return HSFiles.readParsed(path, function (bytes) { return HSPrproj.read(bytes, item); });
     }
 
     // Lista das transições de vídeo que o Premiere conhece (matchNames), para o Editar.
@@ -502,56 +496,110 @@ var HSPremiere = (function () {
         return names.map(String).filter(function (n) { return !!n; });
     }
 
-    // Aplica item.transition nos clipes colados. r.unset = o item tem transições, mas nenhuma
-    // foi escolhida no Editar.
-    async function pasteTransitions(ctx, seq, item, info, expected, fresh, tol, log) {
-        var a = ppro();
-        var r = { found: 0, added: 0, failed: 0, unset: false };
-        var t = item.transition || {};
-        if (!t.matchName) {
-            r.found = await countTransitions(seq, log);
-            if (r.found) { r.unset = true; log("o item tem " + r.found + " transição(ões), mas nenhuma foi escolhida no Editar"); }
-            return r;
-        }
-        var spots = L.transitionSpots(info.map(function (x) { return { kind: x.kind, track: x.track, start: x.startTicks, end: x.endTicks }; }), t.where, tol);
-        if (!spots.length) { log("transição: nenhum lugar no item para \"" + t.where + "\""); return r; }
-        var jobs = [];
+    // Lugares da transição escolhida no Editar, no mesmo formato de HSPrproj.planJobs.
+    function manualJobs(ctx, t, clips, pasted, tol, log) {
+        var out = { jobs: [], lost: [], shortened: 0, dropped: 0 };
+        var label = L.transitionLabel(t.matchName);
+        var spots = L.transitionSpots(clips, t.where, tol);
+        if (!spots.length) log("transição: nenhum lugar no item para \"" + t.where + "\"");
         spots.forEach(function (sp) {
-            // em cada lugar onde o item foi colado
-            expected.filter(function (e) { return e.src === sp.index; }).forEach(function (e) {
-                var clip = fresh.filter(function (x) { return x.kind === "video" && x.track === e.track && Math.abs(x.startTicks - e.start) <= tol; })[0];
-                if (!clip) { r.failed++; return; }
-                jobs.push({ clip: clip, toStart: sp.toStart, single: sp.single });
-            });
-        });
-        r.found = jobs.length + r.failed;
-        if (!jobs.length) return r;
-        var name = L.transitionLabel(t.matchName);
-        // as transições são criadas fora da transação (createVideoTransition pode ser Promise)
-        for (var j = 0; j < jobs.length; j++) {
-            try { jobs[j].tr = await val(a.TransitionFactory.createVideoTransition(t.matchName)); }
-            catch (e) { log("não criei a transição " + name + " (" + e.message + ")"); jobs[j].tr = null; }
-        }
-        var ok = jobs.filter(function (jb) { return !!jb.tr; });
-        r.failed += jobs.length - ok.length;
-        if (!ok.length) return r;
-        var align = L.TRANSITION_ALIGN.indexOf(t.align) >= 0 ? t.align : 0.5;
-        var duration = t.frames * ctx.ticksPerFrame;
-        try {
-            runTransaction(ctx.project, "Helmet Select: transições", function (add) {
-                ok.forEach(function (jb) {
-                    var o = new a.AddTransitionOptions();
-                    o = o.setApplyToStart(jb.toStart) || o;
-                    o = o.setDuration(ticks(duration)) || o;
-                    o = o.setForceSingleSided(jb.single) || o;
-                    if (!jb.single) o = o.setTransitionAlignment(align) || o;
-                    add(jb.clip.item.createAddVideoTransitionAction(jb.tr, o));
+            pasted.forEach(function (p, i) {
+                if (p.src !== sp.index) return;
+                if (!p.found) { out.lost.push(label); return; }
+                out.jobs.push({
+                    pasted: i, toStart: sp.toStart, single: sp.single, duration: t.frames * ctx.ticksPerFrame,
+                    align: sp.single ? null : (L.TRANSITION_ALIGN.indexOf(t.align) >= 0 ? t.align : 0.5),
+                    matchName: t.matchName, label: label
                 });
             });
-            r.added = ok.length;
-            log("transições coladas: " + ok.length + " × " + name + ", " + t.frames + " quadro(s), alinhamento " + align + " (" + ok.map(function (jb) { return (jb.toStart ? "começo" : "fim") + (jb.single ? ", um lado" : ", no corte"); }).join("; ") + ")");
-        } catch (e) { r.failed += ok.length; log("AVISO: o Premiere recusou as transições (" + e.message + ")"); }
+        });
+        return out;
+    }
+
+    // Põe as transições nos clipes colados. source: veja insertItem.
+    // Devolve { added, shortened, dropped, steps (quantos Ctrl+Z), problems: [{ why, names }] }.
+    //   why: "missing" (não instalada), "refused" (o Premiere recusou), "lost" (sem clipe)
+    async function pasteTransitions(ctx, item, source, info, expected, fresh, places, tol, log) {
+        var r = { added: 0, shortened: 0, dropped: 0, steps: 0, problems: [] };
+        function problem(why, name) {
+            var p = r.problems.filter(function (x) { return x.why === why; })[0];
+            if (!p) { p = { why: why, names: [] }; r.problems.push(p); }
+            p.names.push(name);
+        }
+        var clips = info.map(function (x) { return { kind: x.kind, track: x.track, start: x.startTicks, end: x.endTicks }; });
+        var pasted = expected.map(function (e) {
+            var clip = fresh.filter(function (x) { return x.kind === e.kind && x.track === e.track && Math.abs(x.startTicks - e.start) <= tol; })[0];
+            return clip ? { src: e.src, place: e.place, found: true, start: clip.startTicks, end: clip.endTicks, item: clip.item }
+                        : { src: e.src, place: e.place, found: false };
+        });
+        var plan;
+        if (source.manual) plan = manualJobs(ctx, item.transition, clips, pasted, tol, log);
+        else {
+            if (!source.transitions || !source.transitions.length) return r;
+            var offset = HSPrproj.timeOffset(source.fileClips, clips, tol);
+            if (offset === null) log("AVISO: a sequência do item neste projeto não é igual à do arquivo: só entram as transições que ainda têm o mesmo corte");
+            else if (offset) log("tempos do arquivo e da API com origem diferente: " + offset + " ticks");
+            plan = HSPrproj.planJobs(source.transitions, clips, pasted, places, offset || 0, tol);
+        }
+        r.shortened = plan.shortened; r.dropped = plan.dropped;
+        plan.lost.forEach(function (n) { problem("lost", n); });
+
+        var installed = [];
+        try { if (plan.jobs.length) installed = await transitionNames(); }
+        catch (e) { log("AVISO: não li a lista de transições instaladas (" + e.message + ")"); }
+        var jobs = plan.jobs.filter(function (j) {
+            if (!installed.length || installed.indexOf(j.matchName) >= 0) return true;
+            problem("missing", j.label);
+            log("transição não instalada: " + j.matchName);
+            return false;
+        });
+        if (jobs.length) await applyJobs(ctx, jobs, pasted, r, problem, log);
         return r;
+    }
+
+    // Uma transação com todas. Se o Premiere recusar: tenta com o alinhamento arredondado (a
+    // referência não diz se frações valem) e, por fim, uma a uma.
+    async function applyJobs(ctx, jobs, pasted, r, problem, log) {
+        var a = ppro();
+        function describe(j, rounded) {
+            return j.label + " (" + (j.toStart ? "começo" : "fim") + (j.single ? ", um lado" : ", no corte, alinhamento " + (rounded ? HSPrproj.roundAlign(j.align) : j.align)) +
+                ", " + Math.round(j.duration / ctx.ticksPerFrame * 10) / 10 + " quadro(s))";
+        }
+        async function attempt(list, rounded) {
+            // criadas fora da transação (createVideoTransition pode ser Promise)
+            var made = [];
+            for (var i = 0; i < list.length; i++) {
+                var tr = await val(a.TransitionFactory.createVideoTransition(list[i].matchName));
+                if (!tr) throw new Error("O Premiere não criou a transição.");
+                made.push(tr);
+            }
+            runTransaction(ctx.project, "Helmet Select: transições", function (add) {
+                list.forEach(function (j, k) {
+                    var o = new a.AddTransitionOptions();
+                    o = o.setApplyToStart(j.toStart) || o;
+                    o = o.setDuration(ticks(j.duration)) || o;
+                    o = o.setForceSingleSided(j.single) || o;
+                    if (!j.single) o = o.setTransitionAlignment(rounded ? HSPrproj.roundAlign(j.align) : j.align) || o;
+                    add(pasted[j.pasted].item.createAddVideoTransitionAction(made[k], o));
+                });
+            });
+            r.added += list.length;
+            r.steps++;
+            log("transições coladas: " + list.map(function (j) { return describe(j, rounded); }).join("; "));
+        }
+        // true se entrou; tenta o alinhamento exato e depois o arredondado
+        async function tryBoth(list) {
+            var fraction = list.some(function (j) { return !j.single && HSPrproj.roundAlign(j.align) !== j.align; });
+            for (var round = 0; round < (fraction ? 2 : 1); round++) {
+                try { await attempt(list, round === 1); return true; }
+                catch (e) { log("o Premiere recusou " + list.length + " transição(ões)" + (round ? " com o alinhamento arredondado" : "") + ": " + e.message); }
+            }
+            return false;
+        }
+        if (await tryBoth(jobs)) return;
+        for (var n = 0; n < jobs.length; n++) {
+            if (jobs.length === 1 || !(await tryBoth([jobs[n]]))) problem("refused", jobs[n].label);
+        }
     }
 
     // ---------- Sequência inteira pelo Monitor de origem ----------
@@ -835,6 +883,7 @@ var HSPremiere = (function () {
         copyItemMedia: copyItemMedia,
         relinkItemMedia: relinkItemMedia,
         transitionNames: transitionNames,
+        readItemTransitions: readItemTransitions,
         openInSource: openInSource,
         hostVersion: hostVersion,
         // usados por premiere/effects.js

@@ -1,5 +1,13 @@
 # Novidades
 
+## 1.1.0
+
+- As **transições de vídeo do item entram sozinhas**: o painel lê o arquivo do item e recria cada uma, com a duração e o alinhamento dela. Itens já salvos funcionam sem salvar de novo.
+- Modo de colar por item, no **Editar**: **Automático** (o novo padrão), **Clipe a clipe** e **Sequência inteira**. Quando o item tem transição de áudio ou com ajustes personalizados, o Automático **pergunta antes de colar**: adicionar sem isso ou abrir no Monitor de origem. Itens que já usavam a Sequência inteira continuam nela.
+- A transição escolhida no Editar entra no lugar das do item. A opção vazia agora se chama **Usar as do item**.
+- Se o Premiere recusar uma transição, as outras entram assim mesmo. O painel diz quantas entraram, quantas falharam e por quê, e quantos Ctrl+Z desfazem.
+- Transições de áudio continuam de fora ao colar clipe a clipe, porque a API não tem como criá-las.
+
 ## 1.0.0 — primeira versão
 
 - Biblioteca de seleções da timeline: **Salvar seleção** guarda os clipes selecionados, com efeitos, keyframes e a posição de cada clipe; um clique cola o item no playhead.

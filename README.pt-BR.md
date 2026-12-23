@@ -2,7 +2,7 @@
 
 [English](README.md) · **Português**
 
-Versão **1.0.0** · **Premiere Pro 26.5 ou mais novo no Windows** · painel UXP. O que mudou está no [CHANGELOG.md](CHANGELOG.md).
+Versão **1.1.0** · **Premiere Pro 26.5 ou mais novo no Windows** · painel UXP. O que mudou está no [CHANGELOG.md](CHANGELOG.md).
 
 Uma biblioteca de seleções da timeline para reaproveitar. Selecione clipes na timeline, clique em **Salvar seleção**, e depois os clipes voltam no playhead com um clique, com os efeitos e os keyframes. Títulos, camadas de ajuste, efeitos sonoros e letterings que você monta uma vez servem para todos os projetos.
 
@@ -73,20 +73,30 @@ Um programinha (uns 45 KB) que fica perto do relógio.
 
 ## Transições
 
-A API de painéis do Premiere não consegue ler as transições de um clipe, nem mudar os controles de uma transição que ela cria. A Adobe confirmou essa falta. Por isso existem dois modos de colar, escolhidos por item no **Editar**:
+A API de painéis do Premiere não consegue ler as transições de um clipe, nem mudar os controles de uma transição que ela cria. Por isso o painel lê as transições de vídeo no arquivo do item (`.prproj`, só leitura) e as recria nos clipes colados: qual, onde, duração e alinhamento. Itens salvos nas versões anteriores funcionam sem salvar de novo.
 
-- **Colar clipes** (padrão): os clipes entram um a um, com todas as opções acima. O painel pode pôr uma transição que você escolhe para o item: qual, quantos quadros, onde (cortes, começo, fim…) e o alinhamento. Ela vem com os ajustes padrão da transição.
-- **Sequência inteira (com as transições do item):** o item abre no **Monitor de origem**, já marcado e alinhado com o playhead. Clique na timeline e aperte **.** (Sobrepor) ou **,** (Inserir). Os clipes entram soltos, com as transições e todos os ajustes delas. Funciona também com transições em camadas de ajuste.
+O modo de colar é escolhido por item no **Editar**:
+
+- **Automático** (recomendado, o padrão): cola clipe a clipe e recria as transições. Se o item tiver transição de áudio ou com ajustes personalizados, que o painel não consegue recriar, ele **pergunta antes de colar**: adicionar sem isso ou abrir no Monitor de origem (como na Sequência inteira).
+  - Em cada clipe selecionado, Ajustar até o corte, Subir faixas, faixa por nome e a transição escolhida no Editar não valem no Monitor de origem. A caixa avisa quando uma delas está em uso.
+  - Para não ver a pergunta num item, escolha Clipe a clipe ou Sequência inteira nele.
+  - Quando não dá para saber se uma transição é personalizada, ela entra com os ajustes padrão, e o Log registra isso.
+- **Clipe a clipe:** sempre recria as transições, com os ajustes padrão delas.
+- **Sequência inteira:** o item abre no **Monitor de origem**, já marcado e alinhado com o playhead. Clique na timeline e aperte **.** (Sobrepor) ou **,** (Inserir). Os clipes entram soltos, com as transições e todos os ajustes delas. Funciona também com transições em camadas de ajuste.
   - O botão da timeline que insere sequências como aninhamento precisa estar desligado.
   - As faixas de origem que o item usa precisam estar ligadas (o painel diz quais).
-  - Subir faixas, faixa por nome, Em cada clipe selecionado e Ajustar até o corte não valem nesse modo.
+
+Em Automático e Clipe a clipe, você pode escolher **uma transição sua** para entrar no lugar das do item: qual, quantos quadros, onde (cortes, começo, fim…) e o alinhamento. Para voltar às do item, escolha **Usar as do item**.
+
+**Quais transições o painel sabe conferir:** hoje, Cross Dissolve, Roll, Glitch e VHS Damage (as `AE.AE_Impact_…`). As outras são coladas do mesmo jeito, mas contam como "não dá para saber", a menos que tenham um sinal claro (keyframes, borda ou inversão). Para acrescentar uma, veja o comentário da tabela `STANDARD` em `plugin/core/prproj.js`.
 
 ## Outros limites
 
 - Vídeo e áudio entram **separados**. A API não tem como ligar os dois. Os clipes colados ficam selecionados, então o **Ctrl+L** liga.
-- Transições de áudio não são colocadas.
+- Transições de áudio não são recriadas: a API não tem como. Só a Sequência inteira pode levá-las; no Automático, o painel pergunta antes de colar.
 - Curvas do Lumetri, LUTs e outros ajustes "blob" não podem ser lidos pela API. O **Só efeitos** pula esses ajustes, mas colar os clipes leva tudo.
-- Na primeira vez que um item é usado num projeto, ele é importado. Então demora um pouco mais, e desfazer pede dois Ctrl+Z.
+- Na primeira vez que um item é usado num projeto, ele é importado. Então demora um pouco mais, e desfazer pede mais um Ctrl+Z.
+- Os clipes e as transições são passos separados do Ctrl+Z. O painel diz quantos são.
 
 ## Privacidade
 
@@ -141,8 +151,9 @@ O primeiro cobre a parte do painel que não depende do Premiere (`plugin\core\`)
 
 | Pasta | Conteúdo |
 |---|---|
-| `plugin/core/` | Lógica pura (biblioteca, posições, valores dos efeitos). Sem chamadas ao Premiere; testada com Node. |
+| `plugin/core/` | Lógica pura (biblioteca, posições, valores dos efeitos, leitura das transições do `.prproj`). Sem chamadas ao Premiere; testada com Node. |
 | `plugin/premiere/` | A camada que lê a timeline e cola os itens (`ppro.js`), copia os efeitos (`effects.js`) e cuida dos arquivos (`files.js`). |
+| `plugin/vendor/` | [fflate](https://github.com/101arrowz/fflate) 0.8.4, para abrir o gzip do `.prproj`. |
 | `plugin/ui/` | O painel. |
 | `plugin/strings/` | Todos os textos da interface (português e inglês). |
 | `atalhos/` | O Helmet Select Hotkeys (C#). |
@@ -154,4 +165,4 @@ O painel abre em inglês. Troque em **Language / Idioma**; a escolha fica guarda
 
 ## Licença
 
-[MIT](LICENSE). As fontes Roboto e Geo estão sob a SIL Open Font License (`plugin/fonts/*-OFL.txt`).
+[MIT](LICENSE). As fontes Roboto e Geo estão sob a SIL Open Font License (`plugin/fonts/*-OFL.txt`). A biblioteca fflate está sob a licença MIT (`plugin/vendor/fflate-LICENSE.txt`).

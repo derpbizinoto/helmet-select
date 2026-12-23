@@ -4,6 +4,7 @@
 //   createPersistentToken / getEntryForPersistentToken   lembrar a pasta escolhida
 //   getEntryWithUrl("file:/C:/...") abrir um arquivo qualquer pelo caminho (precisa de
 //                                   "localFileSystem": "fullAccess" no manifest)
+//   File.read({ format: formats.binary }) -> ArrayBuffer; Entry.getMetadata() -> { size, dateModified }
 //   Entry.copyTo(pasta, { overwrite }), Folder.getEntries / getEntry / createFolder / createFile
 var HSFiles = (function () {
     "use strict";
@@ -50,6 +51,29 @@ var HSFiles = (function () {
     async function writeText(folder, name, text) {
         var f = await folder.createFile(name, { overwrite: true });
         await f.write(text);
+    }
+
+    async function readBytes(entry) {
+        return new Uint8Array(await entry.read({ format: require("uxp").storage.formats.binary }));
+    }
+
+    // fn(bytes) de um arquivo, guardando o resultado enquanto ele não mudar (caminho + data de
+    // modificação + tamanho). Sem esses dados, lê toda vez.
+    var parsed = {};
+    async function readParsed(path, fn) {
+        var entry = await entryAt(path);
+        if (!entry || entry.isFolder) throw new Error("Não achei o arquivo do item.");
+        var stamp = "";
+        try {
+            var m = await entry.getMetadata();
+            var time = Number(new Date(m.dateModified));
+            if (time > 0 && m.size !== undefined) stamp = time + "|" + m.size;
+        } catch (e) { stamp = ""; }
+        var key = String(path).toLowerCase();
+        if (stamp && parsed[key] && parsed[key].stamp === stamp) return parsed[key].value;
+        var value = fn(await readBytes(entry));
+        if (stamp) parsed[key] = { stamp: stamp, value: value };
+        return value;
     }
 
     async function copyFile(entry, destFolder) {
@@ -108,6 +132,7 @@ var HSFiles = (function () {
         entryAt: entryAt,
         readText: readText,
         writeText: writeText,
+        readParsed: readParsed,
         copyFile: copyFile,
         copyFolder: copyFolder,
         isEmpty: isEmpty,

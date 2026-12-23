@@ -2,7 +2,7 @@
 
 **English** · [Português](README.pt-BR.md)
 
-Version **1.0.0** · **Premiere Pro 26.5 or later on Windows** · UXP panel. What changed is in [CHANGELOG.md](CHANGELOG.md) (Portuguese).
+Version **1.1.0** · **Premiere Pro 26.5 or later on Windows** · UXP panel. What changed is in [CHANGELOG.md](CHANGELOG.md) (Portuguese).
 
 A library of timeline selections you can reuse. Select clips in the timeline, click **Save selection**, and the clips come back later at the playhead with one click, with their effects and keyframes. Titles, adjustment layers, sound effects and lower thirds you build once can be used in every project.
 
@@ -73,20 +73,30 @@ A small program (about 45 KB) that stays near the clock.
 
 ## Transitions
 
-Premiere's panel API can't read the transitions of a clip, and it can't set the controls of a transition it creates. Adobe has confirmed this gap. So there are two paste modes, chosen per item in **Edit**:
+Premiere's panel API can't read the transitions of a clip, and it can't set the controls of a transition it creates. So the panel reads the video transitions from the item's file (`.prproj`, read only) and recreates them on the pasted clips: which one, where, length and alignment. Items saved with earlier versions work without saving them again.
 
-- **Paste clips** (default): the clips go in one by one with all the options above. The panel can add one transition that you choose for the item: which one, how many frames, where (cuts, start, end…) and its alignment. It uses the transition's default settings.
-- **Whole sequence (with the item's transitions):** the item opens in the **Source Monitor**, already marked and lined up with the playhead. Click the timeline and press **.** (Overwrite) or **,** (Insert). The clips come loose, with their transitions and all their settings. This works for transitions on adjustment layers too.
+The paste mode is chosen per item in **Edit**:
+
+- **Automatic** (recommended, the default): pastes clip by clip and recreates the transitions. If the item has an audio transition or one with custom settings, which the panel can't recreate, it **asks before pasting**: add it without them or open it in the Source Monitor (as in Whole sequence).
+  - On each selected clip, Fit to the next cut, Move tracks up, track by name and the transition chosen in Edit don't apply in the Source Monitor. The box says so when one of them is in use.
+  - To skip the question for an item, choose Clip by clip or Whole sequence for it.
+  - When there's no way to tell whether a transition is customized, it goes in with its default settings, and the Log records it.
+- **Clip by clip:** always recreates the transitions, with their default settings.
+- **Whole sequence:** the item opens in the **Source Monitor**, already marked and lined up with the playhead. Click the timeline and press **.** (Overwrite) or **,** (Insert). The clips come loose, with their transitions and all their settings. This works for transitions on adjustment layers too.
   - The timeline button that inserts sequences as nests must be off.
   - The source tracks the item uses must be patched on (the panel says which).
-  - Move tracks up, track by name, On each selected clip and Fit to the next cut don't apply in this mode.
+
+In Automatic and Clip by clip, you can choose **a transition of your own** to go in instead of the item's: which one, how many frames, where (cuts, start, end…) and its alignment. To go back to the item's, choose **Use the item's own**.
+
+**Which transitions the panel can check:** for now, Cross Dissolve, Roll, Glitch and VHS Damage (the `AE.AE_Impact_…` ones). The others are pasted the same way, but count as "can't tell" unless they have a clear sign (keyframes, a border or reverse). To add one, see the comment on the `STANDARD` table in `plugin/core/prproj.js`.
 
 ## Other limits
 
 - Video and audio come in **unlinked**. The API has no way to link them. The pasted clips stay selected, so **Ctrl+L** links them.
-- Audio transitions aren't added.
+- Audio transitions aren't recreated: the API has no way to do it. Only Whole sequence can bring them; in Automatic, the panel asks before pasting.
 - Lumetri curves, LUTs and other "blob" settings can't be read by the API. **Effects only** skips them, but pasting the clips carries everything.
-- The first time an item is used in a project it is imported, so it takes a little longer, and undoing it takes two Ctrl+Z.
+- The first time an item is used in a project it is imported, so it takes a little longer, and undoing it takes one more Ctrl+Z.
+- The clips and the transitions are separate Ctrl+Z steps. The panel says how many there are.
 
 ## Privacy
 
@@ -141,8 +151,9 @@ The first covers the part of the panel that doesn't depend on Premiere (`plugin\
 
 | Folder | Contents |
 |---|---|
-| `plugin/core/` | Pure logic (library, positions, effect values). No Premiere calls; tested with Node. |
+| `plugin/core/` | Pure logic (library, positions, effect values, reading transitions from the `.prproj`). No Premiere calls; tested with Node. |
 | `plugin/premiere/` | The layer that reads the timeline and pastes items (`ppro.js`), copies effects (`effects.js`) and handles files (`files.js`). |
+| `plugin/vendor/` | [fflate](https://github.com/101arrowz/fflate) 0.8.4, to open the gzip of the `.prproj`. |
 | `plugin/ui/` | The panel. |
 | `plugin/strings/` | All interface text (Portuguese and English). |
 | `atalhos/` | Helmet Select Hotkeys (C#). |
@@ -154,4 +165,4 @@ The panel opens in English. Switch it in **Language / Idioma**; the choice is re
 
 ## License
 
-[MIT](LICENSE). The Roboto and Geo fonts are under the SIL Open Font License (`plugin/fonts/*-OFL.txt`).
+[MIT](LICENSE). The Roboto and Geo fonts are under the SIL Open Font License (`plugin/fonts/*-OFL.txt`). The fflate library is under the MIT license (`plugin/vendor/fflate-LICENSE.txt`).

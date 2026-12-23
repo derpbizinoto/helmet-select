@@ -2,7 +2,7 @@
 // Uso (na pasta helmet-select):  node tests/run-tests.js
 // Confere: todos os .js do plugin abrem sem erro de sintaxe, o manifest é JSON válido, os
 // ids usados no painel existem no index.html, todas as traduções são usadas, e as contas do
-// core/library.js e do core/recipe.js.
+// core/library.js, do core/recipe.js e do core/prproj.js (transições lidas do .prproj).
 // Não substitui o teste dentro do Premiere.
 "use strict";
 
@@ -34,7 +34,7 @@ function loadI18n() {
 const I = loadI18n();
 
 // ---------- sintaxe e estrutura ----------
-["core/version.js", "core/recipe.js", "core/library.js", "strings/i18n.js", "premiere/files.js", "premiere/ppro.js", "premiere/effects.js", "ui/panel.js"].forEach((f) => {
+["core/version.js", "core/recipe.js", "core/library.js", "vendor/fflate.js", "core/prproj.js", "strings/i18n.js", "premiere/files.js", "premiere/ppro.js", "premiere/effects.js", "ui/panel.js"].forEach((f) => {
     test("sintaxe " + f, () => { new vm.Script(read(f), { filename: f }); });
 });
 
@@ -65,7 +65,7 @@ test("toda tradução é usada por algum texto do painel", () => {
     html.replace(/>([^<>]+)</g, (_, t) => { used.add(t.trim()); return ""; });
     html.replace(/(?:placeholder|title)="([^"]+)"/g, (_, t) => { used.add(t); return ""; });
     read("ui/panel.js").replace(/\btr\("((?:[^"\\]|\\.)*)"/g, (_, k) => { used.add(k); return ""; });
-    ["core/library.js", "premiere/ppro.js", "premiere/effects.js", "premiere/files.js", "ui/panel.js"].forEach((f) => {
+    ["core/library.js", "core/prproj.js", "premiere/ppro.js", "premiere/effects.js", "premiere/files.js", "ui/panel.js"].forEach((f) => {
         read(f).replace(/new Error\("((?:[^"\\]|\\.)*)"\)/g, (_, k) => { used.add(k); return ""; });
     });
     const unused = Object.keys(I.EN).filter((k) => !used.has(k));
@@ -101,7 +101,7 @@ test("todo tr(\"…\") do painel tem tradução", () => {
 });
 test("toda mensagem de erro do core/premiere tem tradução", () => {
     const missing = [];
-    ["core/library.js", "premiere/ppro.js", "premiere/effects.js"].forEach((f) => {
+    ["core/library.js", "core/prproj.js", "premiere/ppro.js", "premiere/files.js", "premiere/effects.js"].forEach((f) => {
         read(f).replace(/new Error\("((?:[^"\\]|\\.)*)"\)/g, (_, k) => { if (!(k in I.EN)) missing.push(f + ": " + k); return ""; });
     });
     assert.deepStrictEqual(missing, []);
@@ -473,12 +473,12 @@ test("sequência inteira por item", () => {
     lib = L.addItem(lib, L.newItem(lib, "a", pid));
     const it = lib.items[lib.items.length - 1];
     assert.strictEqual(it.whole, false);
-    lib = L.updateItem(lib, it.id, { whole: true });
+    lib = L.updateItem(lib, it.id, { paste: "whole" });
     assert.strictEqual(L.itemById(lib, it.id).whole, true);
     assert.strictEqual(L.itemById(L.parse(JSON.stringify(lib)), it.id).whole, true);
     lib = L.addGroup(lib, "g", pid);
     const g = lib.items[lib.items.length - 1];
-    assert.throws(() => L.updateItem(lib, g.id, { whole: true }), /modo de colar/);
+    assert.throws(() => L.updateItem(lib, g.id, { paste: "whole" }), /modo de colar/);
     assert.strictEqual(L.itemById(L.parse(JSON.stringify(lib)), g.id).whole, false);
 });
 test("mensagens do programa de atalhos", () => {
@@ -536,5 +536,325 @@ test("orphanEntries: só o que nenhum item usa, de qualquer perfil", () => {
     assert.deepStrictEqual(L.orphanEntries(lib, []), []);
 });
 
-console.log(passed + " ok, " + failed + " falha(s)");
-process.exit(failed ? 1 : 0);
+// ---------- transições lidas do .prproj ----------
+const zlib = require("zlib");
+const X = require(path.join(ROOT, "core", "prproj.js"));
+const ITEM = { id: "iteste1", sequenceId: "seq-item" };
+const AT0 = "-91445760000000000";
+
+// Projeto pequeno no formato do Premiere. seqs: [{ uid, name, video: [faixa], audio: [n transições] }],
+// faixa: { clips: [[início, fim]], trans: [{ start, end, align, match, name, in, out, extra, params }] }
+function project(seqs) {
+    let next = 1;
+    const objs = [];
+    const add = (tag, body) => { const id = next++; objs.push(`<${tag} ObjectID="${id}">${body}</${tag}>`); return id; };
+    const span = (s, e) => `<TrackItem Version="4">${s ? `<Start>${s}</Start>` : ""}<End>${e}</End></TrackItem>`;
+    const refs = (ids) => ids.length ? `<TrackItems>${ids.map((id, i) => `<TrackItem Index="${i}" ObjectRef="${id}"/>`).join("")}</TrackItems>` : "";
+    seqs.forEach((s) => {
+        const group = (kind, tracks) => {
+            const list = (tracks || []).map((t, i) => {
+                const clips = (t.clips || []).map((c) => add("VideoClipTrackItem", `<ClipTrackItem>${span(c[0], c[1])}</ClipTrackItem>`));
+                const trans = (t.trans || []).map((r) => {
+                    let comp = "";
+                    if (r.params) {
+                        const ps = Object.keys(r.params).map((id) => {
+                            const p = r.params[id];
+                            return add("VideoComponentParam", `<Name>Nome traduzido</Name><ParameterID>${id}</ParameterID>` + (p === "" ? "" : p.keys
+                                ? `<IsTimeVarying>true</IsTimeVarying><StartKeyframe>${AT0},${p.value},0,0</StartKeyframe><Keyframes>${p.keys}</Keyframes>`
+                                : `<StartKeyframe>${AT0},${p},0,0,0,0,0,0</StartKeyframe>`));
+                        });
+                        comp = `<VideoFilterComponent ObjectRef="${add("VideoFilterComponent", `<Component><Params>${ps.map((id, k) => `<Param Index="${k}" ObjectRef="${id}"/>`).join("")}</Params></Component>`)}"/>`;
+                    }
+                    return add("VideoTransitionTrackItem", `<TransitionTrackItem>${span(r.start, r.end)}${r.align ? `<Alignment>${r.align}</Alignment>` : ""}<DisplayName>${r.name || "T &amp; U"}</DisplayName><MatchName>${r.match || "AE.X"}</MatchName>` +
+                        `<HasOutgoingClip>${r.out !== false}</HasOutgoingClip><HasIncomingClip>${r.in !== false}</HasIncomingClip></TransitionTrackItem>${r.extra || ""}${comp}`);
+                });
+                const uid = `${s.uid}-${kind}-${i}`;
+                objs.push(`<${kind}ClipTrack ObjectUID="${uid}"><ClipTrack><ClipItems>${refs(clips)}</ClipItems><TransitionItems>${refs(trans)}</TransitionItems></ClipTrack></${kind}ClipTrack>`);
+                return `<Track Index="${i}" ObjectURef="${uid}"/>`;
+            });
+            return add(kind + "TrackGroup", `<TrackGroup><Tracks>${list.join("")}</Tracks></TrackGroup>`);
+        };
+        const v = group("Video", s.video), a = group("Audio", s.audio);
+        objs.push(`<Sequence ObjectUID="${s.uid}"><TrackGroups><TrackGroup Index="0"><Second ObjectRef="${v}"/></TrackGroup><TrackGroup Index="1"><Second ObjectRef="${a}"/></TrackGroup></TrackGroups><Name>${s.name}</Name></Sequence>`);
+    });
+    return `<?xml version="1.0" encoding="UTF-8" ?>\n<PremiereData Version="3">\n${objs.join("\n")}\n</PremiereData>\n`;
+}
+const seqOf = (video, audio) => ({ uid: "seq-item", name: "HS · Zoom · #iteste1", video, audio });
+const readXml = (xml, opts) => X.read(Buffer.from(xml), ITEM, opts);
+const readTracks = (video) => readXml(project([seqOf(video)]));
+const TWO = [[0, 100], [100, 200]];
+const DISSOLVE = "AE.AE_Impact_Dissolve";
+const standardParams = (changes) => Object.assign({ "24": "260501." }, X.STANDARD[DISSOLVE].controls, X.STANDARD[DISSOLVE].others, changes);
+
+test("prproj: gzip e XML puro dão o mesmo resultado; Start omitido vale 0", () => {
+    const xml = project([seqOf([{ clips: TWO, trans: [{ start: 0, end: 20, align: 0, out: false, match: "AE.A" }] }])]);
+    const plain = readXml(xml), gz = X.read(zlib.gzipSync(xml), ITEM);
+    assert.deepStrictEqual(gz, plain);
+    // o UXP entrega um ArrayBuffer
+    assert.deepStrictEqual(X.read(new Uint8Array(zlib.gzipSync(xml)).buffer, ITEM), plain);
+    const t = plain.transitions[0];
+    assert.deepStrictEqual([t.startTicks, t.endTicks, t.cutTicks, t.durationTicks, t.alignRatio, t.hasIncoming, t.hasOutgoing], [0, 20, 0, 20, 0, true, false]);
+    assert.strictEqual(t.displayName, "T & U");
+    assert.deepStrictEqual(plain.clips, [{ track: 0, start: 0, end: 100 }, { track: 0, start: 100, end: 200 }]);
+});
+test("prproj: corte com dois lados, começo, fim, várias faixas, tipos e durações", () => {
+    const r = readTracks([
+        { clips: TWO, trans: [{ start: 90, end: 130, align: 10, match: "AE.A" }] },
+        { clips: [] },
+        { clips: [[50, 150]], trans: [{ start: 50, end: 60, out: false, match: "AE.B" }, { start: 130, end: 150, align: 20, in: false, match: "AE.C" }] }
+    ]);
+    assert.deepStrictEqual(r.transitions.map((t) => [t.track, t.matchName, t.cutTicks, t.durationTicks, t.alignRatio]),
+        [[0, "AE.A", 100, 40, 0.25], [2, "AE.B", 50, 10, 0], [2, "AE.C", 150, 20, 1]]);
+});
+test("prproj: só a sequência do item, pela etiqueta e pelo sequenceId", () => {
+    const nested = { uid: "seq-outra", name: "Aninhada", video: [{ clips: TWO, trans: [{ start: 90, end: 110, align: 10, match: "AE.NESTED" }] }] };
+    const main = seqOf([{ clips: TWO, trans: [{ start: 90, end: 110, align: 10, match: "AE.MAIN" }] }], [{ trans: [{ start: 0, end: 5 }] }]);
+    const r = readXml(project([nested, main]));
+    assert.deepStrictEqual(r.transitions.map((t) => t.matchName), ["AE.MAIN"]);
+    assert.strictEqual(r.audio, 1);
+    const xml = project([nested, Object.assign({}, main, { name: "sem etiqueta" })]);
+    assert.strictEqual(readXml(xml).transitions[0].matchName, "AE.MAIN");       // pelo sequenceId
+    assert.throws(() => X.read(Buffer.from(xml), { id: "i9", sequenceId: "nada" }), /não está no arquivo/);
+});
+test("prproj: arquivo corrompido, truncado, malformado ou grande demais dá erro claro", () => {
+    const xml = project([seqOf([{ clips: TWO }])]);
+    const gz = zlib.gzipSync(xml);
+    assert.throws(() => X.read(gz.subarray(0, gz.length - 30), ITEM), /corrompido|grande demais/);
+    const bad = Buffer.from(gz); bad[bad.length - 6] ^= 255;   // CRC
+    assert.throws(() => X.read(bad, ITEM), /corrompido/);
+    assert.throws(() => X.read(Buffer.alloc(0), ITEM), /vazio/);
+    ["lixo", xml.slice(0, -20), xml.replace("</Sequence>", "</Outra>"), "<Outro></Outro>", xml + "<b/>"].forEach((t) => assert.throws(() => readXml(t), /válido/, t.slice(0, 20)));
+    assert.throws(() => X.read(gz, ITEM, { maxBytes: 100 }), /grande demais/);
+    assert.throws(() => readXml(xml, { maxBytes: 100 }), /grande demais/);
+});
+test("personalização: padrão, personalizada e desconhecida", () => {
+    const kind = (params, match, extra) => {
+        const t = readTracks([{ clips: TWO, trans: [{ start: 90, end: 110, align: 10, match: match || DISSOLVE, params, extra }] }]).transitions[0];
+        return t.custom;
+    };
+    assert.strictEqual(kind(standardParams()), "no");
+    assert.strictEqual(kind(standardParams({ "3": "100" })), "no", "100 e 100. são o mesmo valor");
+    assert.strictEqual(kind(standardParams({ "16": "80." })), "yes");
+    assert.strictEqual(kind(standardParams({ "32": "0.5:0.7" })), "yes");
+    assert.strictEqual(kind(standardParams({ "2": { value: "0.", keys: "0,0.,0;10,5.,0;" } })), "yes", "keyframes");
+    // não prova nada: campo interno, parâmetro a mais ou a menos, padrão de outra versão
+    assert.strictEqual(kind(standardParams({ "8280": "1" })), "unknown");
+    assert.strictEqual(kind(standardParams({ "999": "1" })), "unknown");
+    const less = standardParams(); delete less["31"];
+    assert.strictEqual(kind(less), "unknown");
+    assert.strictEqual(kind(standardParams({ "24": "270000.", "16": "80." })), "unknown");
+    assert.strictEqual(kind(standardParams({ "24": "270000." })), "no");
+    // ter um VideoFilterComponent não é sinal de nada
+    assert.strictEqual(kind({ "1": "5" }, "AE.FORA"), "unknown");
+    assert.strictEqual(kind(null, "ADBE Antiga"), "unknown");
+    assert.strictEqual(kind(null, "ADBE Antiga", "<BorderWidth>0</BorderWidth><Reverse>false</Reverse><Direction>2</Direction>"), "unknown");
+    assert.strictEqual(kind(null, "ADBE Antiga", "<BorderWidth>4</BorderWidth>"), "yes");
+    assert.strictEqual(kind(null, "ADBE Antiga", "<Reverse>true</Reverse>"), "yes");
+});
+
+test("tabela de padrões: cada transição é reconhecida, e um controle mudado conta", () => {
+    Object.keys(X.STANDARD).forEach((match) => {
+        const std = X.STANDARD[match];
+        const kind = (changes) => {
+            const params = Object.assign({ [std.versionId]: std.versions[0] }, std.controls, std.others, changes);
+            return readTracks([{ clips: TWO, trans: [{ start: 90, end: 110, align: 10, match, params }] }]).transitions[0].custom;
+        };
+        assert.strictEqual(kind(), "no", match);
+        Object.keys(std.controls).forEach((id) => {
+            assert.ok(!(id in std.others) && id !== std.versionId, match + ": parâmetro repetido " + id);
+            assert.strictEqual(kind({ [id]: "77" }), "yes", match + " " + id);
+        });
+    });
+});
+
+const clipsOf = (tracks) => [].concat(...tracks.map((t, i) => t.clips.map((c) => ({ kind: "video", track: i, start: c[0], end: c[1] }))));
+const pastedOf = (clips, at, place) => clips.map((c, i) => ({ src: i, place: place || 0, found: true, start: c.start + at, end: c.end + at }));
+test("lugar das transições: dois lados, um lado, vários lugares, origem dos tempos", () => {
+    const tracks = [{ clips: TWO, trans: [{ start: 90, end: 110, align: 10 }, { start: 0, end: 10, out: false }, { start: 180, end: 200, align: 20, in: false }] }];
+    const r = readTracks(tracks), clips = clipsOf(tracks);
+    const key = (p) => p.jobs.map((j) => j.pasted + (j.toStart ? "<" : ">") + (j.single ? "1" : "2:" + j.align) + "/" + j.duration).join(" ");
+    assert.strictEqual(key(X.planJobs(r.transitions, clips, pastedOf(clips, 500), 1, 0, 1)), "1<2:0.5/20 0<1/10 1>1/20");
+    const two = X.planJobs(r.transitions, clips, pastedOf(clips, 500).concat(pastedOf(clips, 900, 1)), 2, 0, 1);
+    assert.strictEqual(two.jobs.length, 6);
+    // API contando a partir de outro zero
+    const moved = clips.map((c) => Object.assign({}, c, { start: c.start + 1000, end: c.end + 1000 }));
+    assert.strictEqual(X.timeOffset(r.clips, clips, 1), 0);
+    assert.strictEqual(X.timeOffset(r.clips, moved, 1), 1000);
+    assert.strictEqual(X.timeOffset(r.clips, moved.slice(1), 1), null);
+    assert.strictEqual(X.planJobs(r.transitions, moved, pastedOf(moved, 0), 1, 1000, 1).jobs.length, 3);
+    // tolerância de um quadro, e faixa errada não vale
+    assert.strictEqual(X.planJobs(r.transitions, clips.map((c) => Object.assign({}, c, { start: c.start + 1, end: c.end + 1 })), pastedOf(clips, 0), 1, 0, 1).jobs.length, 3);
+    assert.strictEqual(X.planJobs(r.transitions, clips.map((c) => Object.assign({}, c, { track: 1 })), pastedOf(clips, 0), 1, 0, 1).lost.length, 3);
+    // clipe que não apareceu na timeline
+    const gone = pastedOf(clips, 0); gone[1] = { src: 1, place: 0, found: false };
+    assert.strictEqual(X.planJobs(r.transitions, clips, gone, 1, 0, 1).lost.length, 2);
+});
+test("lugar das transições: ajustar até o corte", () => {
+    const tracks = [{ clips: TWO, trans: [{ start: 90, end: 110, align: 10 }, { start: 160, end: 200, align: 40, in: false }] }];
+    const r = readTracks(tracks), clips = clipsOf(tracks);
+    const fit = (end) => { const p = pastedOf(clips, 0); if (end <= 100) { p.pop(); p[0].end = end; } else p[1].end = end; return X.planJobs(r.transitions, clips, p, 1, 0, 1); };
+    let p = fit(180);   // cabem as duas: 10 no começo e 40 no fim
+    assert.deepStrictEqual([p.jobs.length, p.shortened, p.dropped], [2, 0, 0]);
+    p = fit(130);       // sobram 20 para a do fim
+    assert.deepStrictEqual([p.jobs.map((j) => j.duration), p.shortened, p.dropped], [[20, 20], 1, 0]);
+    p = fit(110);       // a do corte ocupa o clipe inteiro
+    assert.deepStrictEqual([p.jobs.length, p.shortened, p.dropped], [1, 0, 1]);
+    p = fit(80);        // o segundo clipe saiu
+    assert.deepStrictEqual([p.jobs.length, p.lost.length, p.dropped], [0, 0, 2]);
+});
+test("alinhamento: valor exato perto de 0, 0.5 e 1", () => {
+    assert.strictEqual(X.snapAlign(32 / 65, 65, 1), 0.5);
+    assert.strictEqual(X.snapAlign(0.3, 100, 1), 0.3);
+    assert.deepStrictEqual([0, 0.2, 0.3, 0.7, 0.8].map(X.roundAlign), [0, 0, 0.5, 0.5, 1]);
+});
+
+test("modo de colar: migração de whole e gravação coerente", () => {
+    const parse1 = (extra) => L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }], items: [Object.assign({ id: "a", name: "A", file: "a.prproj", profileId: "p" }, extra)] }), "G");
+    const modeOf = (extra) => { const it = parse1(extra).items[0]; return [it.paste, it.whole]; };
+    assert.deepStrictEqual(modeOf({ whole: true }), ["whole", true]);
+    assert.deepStrictEqual(modeOf({ whole: false }), ["auto", false]);
+    assert.deepStrictEqual(modeOf({}), ["auto", false]);
+    assert.deepStrictEqual(modeOf({ paste: "clips", whole: false }), ["clips", false]);
+    assert.deepStrictEqual(modeOf({ paste: "whole" }), ["whole", true]);
+    assert.deepStrictEqual(modeOf({ paste: "x", whole: true }), ["whole", true]);
+    const lib = L.updateItem(parse1({}), "a", { paste: "whole" });
+    assert.strictEqual(L.exportProfile(lib, "p").items[0].whole, true);
+    assert.strictEqual(L.updateItem(lib, "a", { paste: "clips" }).items[0].whole, false);
+    assert.strictEqual(L.parsePackage(JSON.stringify(L.exportProfile(lib, "p"))).items[0].paste, "whole");
+});
+test("modo de colar: regras do automático", () => {
+    const item = (extra) => Object.assign({ paste: "auto", transition: { matchName: "" }, videoTrack: "", audioTrack: "" }, extra);
+    const no = { custom: "no" }, yes = { custom: "yes" }, unk = { custom: "unknown" };
+    const go = (it, opts, list, audio) => { const d = L.decidePaste(it, opts || {}, list, audio); return d.use + " " + d.source + " " + d.reason; };
+    assert.strictEqual(go(item(), {}, [no]), "clips file standard");
+    assert.strictEqual(go(item(), {}, []), "clips file standard");
+    assert.strictEqual(go(item(), {}, [no, yes]), "ask file custom");
+    assert.strictEqual(go(item(), { insert: true }, [yes]), "ask file custom");
+    assert.strictEqual(go(item(), {}, [no, unk]), "clips file unknown");
+    assert.strictEqual(go(item(), {}, null), "clips file unread");
+    // a manual substitui, mesmo com personalizada no item
+    assert.strictEqual(go(item({ transition: { matchName: "AE.X" } }), {}, [yes]), "clips manual manual");
+    [{ each: true }, { fit: true }, { vOffset: 1 }, { aOffset: 2 }].forEach((o) => assert.strictEqual(go(item(), o, [yes]), "ask file custom", JSON.stringify(o)));
+    assert.strictEqual(go(item({ videoTrack: "FX" }), {}, [yes]), "ask file custom");
+    assert.deepStrictEqual(L.decidePaste(item({ audioTrack: "SFX" }), { each: true, fit: true, vOffset: 1 }, [yes]).conflicts, ["each", "fit", "offset", "track"]);
+    // transição de áudio: pergunta também, mesmo com a manual (que só troca as de vídeo)
+    assert.strictEqual(go(item(), {}, [no], 1), "ask file audio");
+    assert.strictEqual(go(item(), {}, [], 2), "ask file audio");
+    assert.strictEqual(go(item(), {}, [yes], 1), "ask file custom");
+    const manual = item({ transition: { matchName: "AE.X" } });
+    assert.strictEqual(go(manual, {}, [yes], 1), "ask manual audio");
+    assert.deepStrictEqual(L.decidePaste(manual, { each: true }, [yes], 1).conflicts, ["each", "manual"]);
+    // os outros dois modos não dependem do que há no item
+    assert.strictEqual(go(item({ paste: "clips" }), {}, [no], 1), "clips file mode");
+    assert.strictEqual(go(item({ paste: "whole" }), {}, null, 0), "whole file mode");
+    assert.strictEqual(go(item({ paste: "clips" }), {}, [yes]), "clips file mode");
+    assert.strictEqual(go(item({ paste: "clips", transition: { matchName: "AE.X" } }), {}, [yes]), "clips manual mode");
+    assert.strictEqual(go(item({ paste: "whole", transition: { matchName: "AE.X" } }), { each: true }, null), "whole manual mode");
+});
+
+// ---------- colar com um Premiere de mentira ----------
+// Só confere a ordem das chamadas e as contas; não prova que o Premiere aceita cada uma.
+function fakePremiere(refuse) {
+    const TPF = 10, state = { undo: [], added: [] };
+    const time = (n) => ({ ticksNumber: Number(n) });
+    let locked = false;
+    const action = (run) => { assert.ok(locked, "ação criada fora do lockedAccess"); return { run }; };
+    function clip(track, start, end) {
+        const c = { track, start, end };
+        Object.assign(c, {
+            getName: () => "c", getTrackIndex: async () => track, getStartTime: async () => time(c.start), getEndTime: async () => time(c.end),
+            createSetEndAction: (t) => action(() => { c.end = t.ticksNumber; }),
+            createMoveAction: (t) => action(() => { c.start += t.ticksNumber; c.end += t.ticksNumber; }),
+            createAddVideoTransitionAction: (tr, o) => { if (refuse(tr.name, o)) throw new Error("recusada"); return action(() => state.added.push({ at: c.start, track, name: tr.name, o })); }
+        });
+        return c;
+    }
+    function sequence(name, guid, tracks) {
+        return { name, guid, tracks,
+            getVideoTrackCount: async () => tracks.length, getVideoTrack: async (i) => ({ getTrackItems: () => tracks[i].slice() }),
+            getAudioTrackCount: async () => 0, getPlayerPosition: async () => time(1000) };
+    }
+    const template = sequence("HS · Zoom · #iteste1", "t", [[clip(0, 0, 100), clip(0, 100, 200)]]);
+    const target = sequence("Edição", "e", [[], []]);
+    const api = {
+        TickTime: { createWithTicks: (s) => time(s) },
+        Markers: { getMarkers: async () => ({ getMarkers: () => [] }) },
+        SequenceEditor: { getEditor: () => ({ createCloneTrackItemAction: (c, t, v) => action(() => target.tracks[c.track + v].push(clip(c.track + v, c.start + t.ticksNumber, c.end + t.ticksNumber))) }) },
+        TransitionFactory: { getVideoTransitionMatchNames: async () => ["AE.A", "AE.B"], createVideoTransition: async (name) => ({ name }) },
+        AddTransitionOptions: function () {
+            const self = this;
+            ["ApplyToStart", "Duration", "ForceSingleSided", "TransitionAlignment"].forEach((k) => { self["set" + k] = (v) => { self[k] = v && v.ticksNumber !== undefined ? v.ticksNumber : v; return self; }; });
+        }
+    };
+    const proj = {
+        getSequences: async () => [template, target],
+        lockedAccess: (fn) => { locked = true; try { fn(); } finally { locked = false; } },
+        executeTransaction: (fn, label) => { const list = []; fn({ addAction: (a) => { list.push(a); return true; } }); list.forEach((a) => a.run()); state.undo.push(label); return true; }
+    };
+    const ctx = vm.createContext({ HSLibrary: L, HSPrproj: X, HSFiles: {}, require: () => api, setTimeout });
+    vm.runInContext(read("premiere/ppro.js") + "\nthis.HSPremiere = HSPremiere;", ctx);
+    state.use = (trans, opts, extra) => {
+        const r = readXml(project([seqOf([{ clips: TWO, trans }])]));
+        return ctx.HSPremiere.insertItem({ project: proj, sequence: target, ticksPerFrame: TPF }, Object.assign({ id: "iteste1", name: "Zoom", transition: { matchName: "" } }, extra), "x", opts || {},
+            extra ? { manual: true } : { transitions: r.transitions, fileClips: r.clips }, () => {});
+    };
+    return state;
+}
+const CUT = { start: 60, end: 140, align: 40, match: "AE.A", name: "A" }, HEAD = { start: 0, end: 30, out: false, match: "AE.B", name: "B" };
+const asyncTests = [];
+function testAsync(name, fn) { asyncTests.push([name, fn]); }
+
+testAsync("colar: todas numa transação, com faixa e lugar certos", async () => {
+    const p = fakePremiere(() => false);
+    const r = await p.use([CUT, HEAD], { vOffset: 1 });
+    assert.strictEqual(p.undo.length, 2);
+    assert.deepStrictEqual([r.transitions.added, r.transitions.steps, r.transitions.problems.length], [2, 1, 0]);
+    assert.deepStrictEqual(p.added.map((x) => [x.name, x.at, x.track, x.o.ApplyToStart, x.o.ForceSingleSided, x.o.Duration, x.o.TransitionAlignment]),
+        [["AE.A", 1100, 1, true, false, 80, 0.5], ["AE.B", 1000, 1, true, true, 30, undefined]]);
+});
+testAsync("colar: uma recusada não derruba as outras; não instalada é informada", async () => {
+    const p = fakePremiere((name) => name === "AE.B");
+    const r = await p.use([CUT, HEAD, { start: 180, end: 200, align: 20, in: false, match: "AE.Z", name: "Z" }]);
+    assert.deepStrictEqual([r.transitions.added, r.transitions.steps], [1, 1]);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(r.transitions.problems)), [{ why: "missing", names: ["Z"] }, { why: "refused", names: ["B"] }]);
+});
+testAsync("colar: alinhamento em fração, arredondado só se for recusado", async () => {
+    const odd = Object.assign({}, CUT, { start: 76, end: 156, align: 24 });   // 0.3
+    let p = fakePremiere(() => false);
+    await p.use([odd]);
+    assert.strictEqual(p.added[0].o.TransitionAlignment, 0.3);
+    p = fakePremiere((name, o) => o.TransitionAlignment === 0.3);
+    const r = await p.use([odd, HEAD]);
+    assert.deepStrictEqual([r.transitions.added, r.transitions.steps, p.added[0].o.TransitionAlignment], [2, 1, 0.5]);
+});
+testAsync("colar: Inserir e transição escolhida no Editar", async () => {
+    const p = fakePremiere(() => false);
+    let r = await p.use([CUT], { insert: true });
+    assert.strictEqual(r.transitions.added, 1);
+    r = await p.use([CUT], {}, { transition: { matchName: "AE.B", frames: 3, where: "edges", align: 0.5 } });
+    assert.deepStrictEqual([r.transitions.added, p.added.slice(1).map((x) => [x.name, x.o.Duration])], [2, [["AE.B", 30], ["AE.B", 30]]]);
+});
+testAsync("leitura binária: cache por data e tamanho", async () => {
+    let meta = { size: 3, dateModified: new Date(1) }, reads = 0;
+    const entry = { getMetadata: async () => meta, read: async (o) => { assert.strictEqual(o.format, "bin"); reads++; return new Uint8Array([1, 2, 3]).buffer; } };
+    const uxp = { storage: { formats: { binary: "bin" }, localFileSystem: { getEntryWithUrl: async (u) => { if (/nada/.test(u)) throw new Error("x"); return entry; } } } };
+    const ctx = vm.createContext({ require: () => uxp, Uint8Array });
+    vm.runInContext(read("premiere/files.js") + "\nthis.HSFiles = HSFiles;", ctx);
+    const get = () => ctx.HSFiles.readParsed("C:\\a.prproj", (b) => b.length);
+    assert.strictEqual(await get(), 3);
+    await get();
+    assert.strictEqual(reads, 1);
+    meta = { size: 3, dateModified: new Date(2) };
+    await get();
+    assert.strictEqual(reads, 2);
+    await assert.rejects(ctx.HSFiles.readParsed("C:\\nada.prproj", () => 0), /Não achei/);
+});
+
+(async () => {
+    for (const [name, fn] of asyncTests) {
+        try { await fn(); passed++; }
+        catch (e) { failed++; console.log("FALHOU: " + name + "\n   " + (e && e.message)); }
+    }
+    console.log(passed + " ok, " + failed + " falha(s)");
+    process.exit(failed ? 1 : 0);
+})();

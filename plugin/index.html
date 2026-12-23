@@ -88,13 +88,13 @@
                     <input id="editAudioTrack" class="input field" type="text" placeholder="Nome da faixa (opcional)" />
                     <div role="button" id="btnSaveTracks" class="btn btn-secondary btn-sm">Salvar faixas</div>
                 </div>
-                <div class="edit-row" id="rowWhole">
+                <div class="edit-row" id="rowPaste">
                     <span class="edit-label">Ao colar</span>
-                    <select id="editWhole" class="input field"></select>
+                    <select id="editPaste" class="input field"></select>
                 </div>
-                <div class="edit-row" id="rowWholeHint">
+                <div class="edit-row" id="rowPasteHint">
                     <span class="edit-label"></span>
-                    <span class="preview">Sequência inteira abre o item no Monitor de origem: você cola com . (Sobrepor) ou , (Inserir) e as transições vêm com todos os ajustes. Deixe desligado o botão da timeline que insere sequências como aninhamento.</span>
+                    <span class="preview">Automático: os clipes entram um a um e o painel recria as transições do item. Se o item tiver transição de áudio ou com ajustes personalizados, ele pergunta antes de colar. Clipe a clipe: sempre um a um, com as transições nos ajustes padrão. Sequência inteira: abre o item no Monitor de origem, você cola com . (Sobrepor) ou , (Inserir) e as transições vêm com todos os ajustes. Nesse caso, deixe desligado o botão da timeline que insere sequências como aninhamento.</span>
                 </div>
                 <div class="edit-row" id="rowTransition">
                     <span class="edit-label">Transição</span>
@@ -112,7 +112,7 @@
                 </div>
                 <div class="edit-row" id="rowTransitionHint">
                     <span class="edit-label"></span>
-                    <span class="preview">No modo clipe a clipe, o painel não consegue ler as transições do item: escolha aqui a que ele aplica ao colar.</span>
+                    <span class="preview">Usar as do item: o painel recria as transições lidas do item. Se você escolher uma aqui, ela entra no lugar das do item.</span>
                 </div>
                 <div class="edit-row" id="rowReadTracks">
                     <span class="edit-label"></span>
@@ -235,12 +235,25 @@
 
     </main>
 
+    <!-- o item só abre por inteiro no Monitor de origem: a pessoa escolhe antes de colar -->
+    <div class="paste-box" id="pasteBox">
+        <div class="paste-title" id="pasteTitle"></div>
+        <div class="paste-text" id="pasteText"></div>
+        <div class="action-row">
+            <div role="button" id="btnPasteSource" class="btn btn-primary btn-sm">Abrir no Monitor de origem</div>
+            <div role="button" id="btnPasteClips" class="btn btn-secondary btn-sm"></div>
+            <div role="button" id="btnPasteCancel" class="btn btn-ghost btn-sm">Cancelar</div>
+        </div>
+    </div>
+
     <div class="status" id="status"></div>
 
     <script src="core/version.js"></script>
     <script src="strings/i18n.js"></script>
     <script src="core/library.js"></script>
     <script src="core/recipe.js"></script>
+    <script src="vendor/fflate.js"></script>
+    <script src="core/prproj.js"></script>
     <script src="premiere/files.js"></script>
     <script src="premiere/ppro.js"></script>
     <script src="premiere/effects.js"></script>

@@ -8,12 +8,15 @@
 //   kind         = "clip" (um .prproj com a seleção) ou "random" (grupo aleatório: não tem arquivo;
 //                  a cada uso sorteia um dos itens do mesmo perfil que têm group = id dele)
 //   group        = id do grupo aleatório de que o item faz parte ("" = nenhum)
-//   whole        = true: "Sequência inteira": o item abre no Monitor de origem e a pessoa cola com
-//                  . ou , (traz as transições com todos os ajustes; o botão de aninhamento da
-//                  timeline precisa estar desligado)
-//   transition   = { matchName, frames, where, align }: transição de vídeo aplicada ao colar clipe
-//                  a clipe. A API não deixa LER as transições da sequência do item (vêm vazias),
-//                  então ela é escolhida no Editar. matchName "" = nenhuma. where: veja
+//   paste        = modo de colar: "auto" (padrão: clipe a clipe, mas pergunta antes se isso for perder
+//                  alguma transição), "clips" (clipe a clipe, recriando as transições lidas do
+//                  .prproj) ou "whole" (Sequência inteira: o item abre no Monitor de origem
+//                  e a pessoa cola com . ou , trazendo as transições com todos os ajustes; o botão
+//                  de aninhamento da timeline precisa estar desligado). Veja decidePaste.
+//   whole        = true quando paste é "whole". É o campo que a versão 1.0.0 lê; numa biblioteca
+//                  antiga (sem paste), true vira "whole" e false vira "auto".
+//   transition   = { matchName, frames, where, align }: transição de vídeo escolhida no Editar, que
+//                  entra no lugar das do item. matchName "" = usar as do item. where: veja
 //                  TRANSITION_WHERE. align = setTransitionAlignment: 0 começa no corte, 0.5
 //                  centralizada (padrão do Premiere), 1 termina no corte.
 //   file         = nome do .prproj dentro da pasta "itens" (um item = um projeto pequeno)
@@ -34,6 +37,7 @@
 
     var FORMAT = 1;
     var RANDOM = "random";
+    var PASTE_MODES = ["auto", "clips", "whole"];
 
     function clean(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
     function same(a, b) { return clean(a).toLowerCase() === clean(b).toLowerCase(); }
@@ -66,6 +70,7 @@
         }).map(function (it) {
             var hk = Number(it.hotkey);
             var random = it.kind === RANDOM;
+            var paste = random ? "auto" : pasteMode(it);
             return {
                 id: clean(it.id),
                 name: clean(it.name),
@@ -84,7 +89,8 @@
                 audioTrack: trackName(it.audioTrack),
                 kind: random ? RANDOM : "clip",
                 group: random ? "" : clean(it.group),
-                whole: !random && it.whole === true,
+                paste: paste,
+                whole: paste === "whole",
                 transition: random ? noTransition() : readTransition(it.transition)
             };
         });
@@ -194,7 +200,7 @@
             sequenceId: "", sequenceName: "", durationTicks: 0, video: 0, audio: 0,
             hotkey: null, createdAt: new Date().toISOString(),
             media: false, mediaDir: "", videoTrack: "", audioTrack: "",
-            kind: "clip", group: "", whole: false, transition: noTransition()
+            kind: "clip", group: "", paste: "auto", whole: false, transition: noTransition()
         };
     }
 
@@ -213,6 +219,50 @@
         }
         if (m.type === "hello") return { type: "hello", version: String(m.version || "").slice(0, 20) };
         return null;
+    }
+
+    // ---------- modo de colar ----------
+    function pasteMode(it) {
+        if (PASTE_MODES.indexOf(it.paste) >= 0) return it.paste;
+        return it.whole === true ? "whole" : "auto";
+    }
+
+    // Opções que a Sequência inteira não obedece. opts: as opções do painel.
+    function wholeConflicts(item, opts) {
+        var out = [];
+        if (opts.each) out.push("each");
+        if (opts.fit) out.push("fit");
+        if (opts.vOffset || opts.aOffset) out.push("offset");
+        if (item.videoTrack || item.audioTrack) out.push("track");
+        return out;
+    }
+
+    // Como colar o item. transitions: as lidas do .prproj (core/prproj.js), ou null se a leitura
+    // falhou ou nem foi feita. audio: quantas transições de áudio o item tem. Devolve:
+    //   use     "clips" (clona os clipes), "whole" (Monitor de origem) ou "ask" (clipe a clipe
+    //           perderia alguma coisa: o painel pergunta antes de colar)
+    //   source  de onde vêm as transições em "clips": "manual" (Editar) ou "file" (.prproj)
+    //   reason  "mode" (o modo do item manda), "custom" (há transição personalizada), "audio" (há
+    //           transição de áudio, que a API não cria), "manual", "unread" (não deu para ler),
+    //           "unknown" (não dá para saber se é personalizada) ou "standard"
+    //   custom, unknown   as transições de cada tipo
+    //   conflicts         com "ask", o que não vale no Monitor de origem (veja wholeConflicts;
+    //                     "manual" = a transição escolhida no Editar)
+    function decidePaste(item, opts, transitions, audio) {
+        var mode = pasteMode(item);
+        var manual = !!(item.transition && item.transition.matchName);
+        var of = function (kind) { return (transitions || []).filter(function (t) { return t.custom === kind; }); };
+        var d = { use: "clips", source: manual ? "manual" : "file", reason: "standard", custom: of("yes"), unknown: of("unknown"), conflicts: [] };
+        if (mode !== "auto") { d.use = mode; d.reason = "mode"; return d; }
+        // a transição escolhida no Editar entra no lugar das do item: as personalizadas não contam
+        if (audio || (d.custom.length && !manual)) {
+            d.use = "ask";
+            d.reason = d.custom.length && !manual ? "custom" : "audio";
+            d.conflicts = wholeConflicts(item, opts).concat(manual ? ["manual"] : []);
+        } else if (manual) d.reason = "manual";
+        else if (!transitions) d.reason = "unread";
+        else if (d.unknown.length) d.reason = "unknown";
+        return d;
     }
 
     // ---------- transição escolhida no item ----------
@@ -272,7 +322,7 @@
             sequenceId: "", sequenceName: "", durationTicks: 0, video: 0, audio: 0,
             hotkey: null, createdAt: new Date().toISOString(),
             media: false, mediaDir: "", videoTrack: "", audioTrack: "",
-            kind: RANDOM, group: "", whole: false, transition: noTransition()
+            kind: RANDOM, group: "", paste: "auto", whole: false, transition: noTransition()
         });
         return out;
     }
@@ -337,9 +387,10 @@
         }
         if ("videoTrack" in changes) it.videoTrack = trackName(changes.videoTrack);
         if ("audioTrack" in changes) it.audioTrack = trackName(changes.audioTrack);
-        if ("whole" in changes) {
+        if ("paste" in changes) {
             if (isRandom(it)) throw new Error("Um grupo aleatório não tem modo de colar próprio.");
-            it.whole = changes.whole === true;
+            it.paste = pasteMode(changes);
+            it.whole = it.paste === "whole";
         }
         if ("transition" in changes) {
             if (isRandom(it)) throw new Error("Um grupo aleatório não tem transição própria.");
@@ -620,6 +671,7 @@
         parseHelperMessage: parseHelperMessage,
         TRANSITION_WHERE: TRANSITION_WHERE,
         TRANSITION_ALIGN: TRANSITION_ALIGN,
+        decidePaste: decidePaste,
         transitionLabel: transitionLabel,
         transitionSpots: transitionSpots
     };

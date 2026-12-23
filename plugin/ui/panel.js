@@ -24,6 +24,7 @@
         editingId: null,
         busy: false,
         confirm: null,
+        paste: null,    // item esperando a resposta da caixa "Como adicionar"
         folderMissing: "",
         lastPick: {},   // grupo aleatório -> último item sorteado (para não repetir)
         libOk: false,   // false: a biblioteca não abriu (não grava nem limpa nada até abrir)
@@ -202,6 +203,7 @@
         renderEditor();
         renderSave();
         renderFolder();
+        renderPaste();
     }
 
     function renderSave() {
@@ -336,9 +338,9 @@
         fillSelect($("editHotkey"), keys, it.hotkey ? String(it.hotkey) : "");
         var random = L.isRandom(it);
         show($("btnMove"), !random);
-        ["rowMedia", "rowVideoTrack", "rowAudioTrack", "rowReadTracks", "rowGroup", "rowWhole", "rowWholeHint"].forEach(function (r) { show($(r), !random); });
-        // transição escolhida: só no modo clipe a clipe (na sequência inteira ela vem junto)
-        ["rowTransition", "rowTransitionOpts", "rowTransitionAlign", "rowTransitionHint"].forEach(function (r) { show($(r), !random && !it.whole); });
+        ["rowMedia", "rowVideoTrack", "rowAudioTrack", "rowReadTracks", "rowGroup", "rowPaste", "rowPasteHint"].forEach(function (r) { show($(r), !random); });
+        // transição escolhida: na Sequência inteira não há o que escolher (as do item vêm junto)
+        ["rowTransition", "rowTransitionOpts", "rowTransitionAlign", "rowTransitionHint"].forEach(function (r) { show($(r), !random && it.paste !== "whole"); });
         show($("rowMembers"), random);
         if (random) {
             var members = L.groupMembers(state.lib, it.id).map(function (m) { return m.name; });
@@ -353,22 +355,25 @@
         show($("btnCopyMedia"), !it.media);
         $("editVideoTrack").value = it.videoTrack || "";
         $("editAudioTrack").value = it.audioTrack || "";
-        fillSelect($("editWhole"), [
-            { value: "0", label: tr("Clipe a clipe") },
-            { value: "1", label: tr("Sequência inteira (com as transições do item)") }
-        ], it.whole ? "1" : "0");
-        if (!it.whole) renderTransition(it);
+        fillSelect($("editPaste"), [
+            { value: "auto", label: tr("Automático (recomendado)") },
+            { value: "clips", label: tr("Clipe a clipe") },
+            { value: "whole", label: tr("Sequência inteira") }
+        ], it.paste);
+        if (it.paste !== "whole") renderTransition(it);
     }
 
-    function setWhole() {
+    function setPaste() {
         var id = state.editingId;
-        var whole = $("editWhole").value === "1";
+        var paste = $("editPaste").value;
         run(tr("Modo de colar"), async function () {
-            state.lib = L.updateItem(state.lib, id, { whole: whole });
+            state.lib = L.updateItem(state.lib, id, { paste: paste });
             await saveLib();
+            forgetPaste(id);
             render();
-            return whole ? tr("O item agora abre no Monitor de origem, com as transições dele. Você cola com . (Sobrepor) ou , (Inserir).")
-                         : tr("O item agora entra clipe a clipe.");
+            if (paste === "whole") return tr("O item agora abre no Monitor de origem, com as transições dele. Você cola com . (Sobrepor) ou , (Inserir).");
+            return paste === "clips" ? tr("O item agora entra sempre clipe a clipe, com as transições dele nos ajustes padrão.")
+                                     : tr("O item agora entra clipe a clipe, e o painel pergunta antes se isso for perder alguma transição.");
         });
     }
 
@@ -393,7 +398,7 @@
         loadTransitionNames();
         var names = state.transNames || [];
         if (t.matchName && names.indexOf(t.matchName) < 0) names = [t.matchName].concat(names);
-        var first = state.transNames ? tr("Nenhuma") : tr("Carregando lista…");
+        var first = state.transNames ? tr("Usar as do item") : tr("Carregando lista…");
         fillSelect($("editTransition"), [{ value: "", label: first }].concat(names.map(function (n) { return { value: n, label: L.transitionLabel(n) }; })), t.matchName);
         $("editTransFrames").value = String(t.frames);
         fillSelect($("editTransWhere"), [
@@ -416,11 +421,12 @@
             var t = { matchName: $("editTransition").value, frames: Number($("editTransFrames").value), where: $("editTransWhere").value, align: Number($("editTransAlign").value) };
             state.lib = L.updateItem(state.lib, id, { transition: t });
             await saveLib();
+            forgetPaste(id);
             render();
             var it = L.itemById(state.lib, id);
             return it.transition.matchName
                 ? tr("Transição salva: {0}, {1} quadro(s). Ela entra ao colar o item.", L.transitionLabel(it.transition.matchName), it.transition.frames)
-                : tr("O item não usa transição.");
+                : tr("O item usa as transições dele.");
         });
     }
 
@@ -465,19 +471,118 @@
         var chosen = L.itemById(state.lib, id);
         if (!chosen) return;
         run(tr("Usando {0}", chosen.name), async function () {
+            closePaste();
             var it = resolveItem(chosen);
-            var f = await getFolders();
-            var ctx = await P.getContext();
-            var file = pathIn(f.items, it.file);
-            var relinked = await relinkIfMoved(it, f, file);
-            var fresh = L.itemById(state.lib, it.id);
-            var msg = it !== chosen ? tr("Sorteado: {0}.", it.name) + " " : "";
-            if (state.opts.effects) msg += effectsMessage(it, await E.applyItemEffects(ctx, fresh, file, log));
-            else if (fresh.whole) msg += sourceMessage(it, await P.openInSource(ctx, fresh, file, log));
-            else msg += insertMessage(it, await P.insertItem(ctx, fresh, file, state.opts, log));
-            if (relinked) msg += " " + tr("A mídia do item foi religada à pasta atual da biblioteca (só desta vez).");
+            return await placeItem(it, it !== chosen ? tr("Sorteado: {0}.", it.name) + " " : "", "");
+        }).then(function () { if (state.paste) $("status").className = "status warn"; });   // nada entrou ainda
+    }
+
+    // answer: "" (primeira vez) ou a resposta da caixa "Como adicionar" ("clips" ou "whole").
+    async function placeItem(it, msg, answer) {
+        var f = await getFolders();
+        var ctx = await P.getContext();
+        var file = pathIn(f.items, it.file);
+        var relinked = await relinkIfMoved(it, f, file);
+        var fresh = L.itemById(state.lib, it.id);
+        if (state.opts.effects && !answer) msg += effectsMessage(it, await E.applyItemEffects(ctx, fresh, file, log));
+        else msg += await pasteItem(ctx, fresh, file, answer);
+        if (relinked) msg += " " + tr("A mídia do item foi religada à pasta atual da biblioteca (só desta vez).");
+        return msg;
+    }
+
+    // Cola pelo modo do item (L.decidePaste): clipe a clipe ou pela Sequência inteira. Se clipe a
+    // clipe perderia alguma coisa, abre a caixa e não mexe na timeline até a resposta.
+    async function pasteItem(ctx, it, file, answer) {
+        var read = null, error = "";
+        if (it.paste !== "whole") {
+            try { read = await P.readItemTransitions(it, file); }
+            catch (e) { error = (e && e.message) || String(e); log("ERRO ao ler as transições do item: " + error); }
+        }
+        var d = L.decidePaste(it, state.opts, read && read.transitions, read ? read.audio : 0);
+        if (answer) { d.use = answer; d.answered = true; }
+        log("modo de colar: " + it.paste + " → " + (d.use === "ask" ? "perguntar" : d.use === "whole" ? "sequência inteira" : "clipe a clipe") + " (" + (answer ? "escolhido na caixa" : d.reason) + ")");
+        if (!answer) {
+            d.custom.forEach(function (t) { log("transição personalizada: " + transitionName(t) + " (" + t.reasons.join("; ") + ")"); });
+            d.unknown.forEach(function (t) {
+                log("não sei se a transição " + transitionName(t) + " é personalizada (" + t.reasons.join("; ") + "): entra com os ajustes padrão");
+                log("valores de " + t.matchName + ": " + t.values);
+            });
+        }
+        if (d.use === "ask") {
+            state.paste = { id: it.id, custom: d.source === "manual" ? [] : d.custom.map(transitionName), audio: read.audio, conflicts: d.conflicts };
+            renderPaste();
+            return tr("{0} ainda não entrou: escolha acima como adicionar.", it.name);
+        }
+        if (d.use === "whole") return sourceMessage(it, await P.openInSource(ctx, it, file, log));
+        var source = d.source === "manual" ? { manual: true } : { transitions: read && read.transitions, fileClips: read && read.clips };
+        return insertMessage(it, await P.insertItem(ctx, it, file, state.opts, source, log), d, read, error);
+    }
+
+    // ---------- caixa "Como adicionar" ----------
+    // Fica entre a área que rola e a barra de status: aparece sempre, mesmo com a Biblioteca
+    // fechada ou a lista rolada. state.paste = o item que espera a resposta.
+    function renderPaste() {
+        var p = state.paste, it = p && L.itemById(state.lib, p.id);
+        if (it) {
+            var text = [];
+            if (p.audio) text.push(tr("Tem {0} transição(ões) de áudio, que o painel não consegue recriar.", p.audio));
+            if (p.custom.length) text.push(tr("Transição com ajustes personalizados, que o painel não consegue recriar: {0}.", nameList(p.custom)));
+            text.push(tr("Pelo Monitor de origem o item entra como foi salvo: ele abre lá e você cola com . (ponto) ou , (vírgula)."));
+            if (p.conflicts.length) {
+                var labels = { each: tr("Em cada clipe selecionado"), fit: tr("Ajustar até o próximo corte"), offset: tr("Subir faixas"), track: tr("Faixa de destino pelo nome"), manual: tr("a transição escolhida no Editar") };
+                text.push(tr("Lá não vale: {0}.", p.conflicts.map(function (c) { return labels[c]; }).join(", ")));
+            }
+            setText($("pasteTitle"), tr("Como adicionar {0}?", it.name));
+            setText($("pasteText"), text.join(" "));
+            setText($("btnPasteClips"), p.audio && p.custom.length ? tr("Adicionar sem isso")
+                                      : p.audio ? tr("Adicionar sem a transição de áudio") : tr("Adicionar com os ajustes padrão"));
+        }
+        else state.paste = null;   // o item foi apagado
+        show($("pasteBox"), !!it);
+        fitContent();
+    }
+    function closePaste() { state.paste = null; renderPaste(); }
+    // o modo ou a transição do item mudou no Editar: a pergunta aberta não vale mais
+    function forgetPaste(id) { if (state.paste && state.paste.id === id) closePaste(); }
+    function answerPaste(answer) {
+        var it = state.paste && L.itemById(state.lib, state.paste.id);
+        if (!it) { closePaste(); return; }
+        run(tr("Usando {0}", it.name), async function () {
+            var msg = await placeItem(it, "", answer);
+            closePaste();   // só agora: se der erro (falta selecionar clipes, por exemplo), a caixa fica
             return msg;
         });
+    }
+    function cancelPaste() {
+        if (state.busy) return;
+        closePaste();
+        status(tr("Nada foi adicionado."));
+    }
+
+    function transitionName(t) { return t.displayName || L.transitionLabel(t.matchName); }
+    function nameList(names) { return names.filter(function (n, i) { return names.indexOf(n) === i; }).join(", "); }
+
+    // O que aconteceu com as transições ao colar clipe a clipe.
+    function transitionsMessage(t, d, read, error) {
+        var out = [];
+        if (t.added) out.push(tr("{0} transição(ões) colada(s).", t.added));
+        if (t.shortened) out.push(tr("{0} transição(ões) encurtada(s) para caber no clipe.", t.shortened));
+        if (t.dropped) out.push(tr("{0} transição(ões) ficaram de fora: não cabem no clipe ajustado.", t.dropped));
+        if (t.error) out.push(tr("As transições não entraram: {0}", trMsg(t.error)));
+        var failed = 0, reasons = [];
+        (t.problems || []).forEach(function (p) {
+            failed += p.names.length;
+            var names = nameList(p.names);
+            reasons.push(p.why === "missing" ? tr("não instalada neste Premiere: {0}", names)
+                       : p.why === "refused" ? tr("o Premiere recusou: {0}", names)
+                                             : tr("sem clipe correspondente: {0}", names));
+        });
+        if (failed) out.push(tr("{0} transição(ões) não entraram ({1}). Veja o Log.", failed, reasons.join("; ")));
+        if (d.answered && d.reason === "custom") out.push(tr("Os ajustes personalizados voltaram ao padrão: {0}.", nameList(d.custom.map(transitionName))));
+        if (d.source === "file" && !read) out.push(tr("Não consegui ler as transições do item, e os clipes entraram sem elas: {0}", trMsg(error)));
+        if (read && read.audio) out.push(d.answered ? tr("{0} transição(ões) de áudio ficaram de fora.", read.audio)
+                                                    : tr("O item tem {0} transição(ões) de áudio: só a Sequência inteira pode levá-las.", read.audio));
+        return out.join(" ");
     }
 
     function firstUseMessage(r, undoText) {
@@ -486,7 +591,7 @@
         return undoText;
     }
 
-    function insertMessage(it, r) {
+    function insertMessage(it, r, d, read, error) {
         var msg = r.places > 1 ? tr("{0} em {1} lugares ({2} clipe(s)).", it.name, r.places, r.count)
                                : (state.opts.each ? tr("{0} no clipe selecionado ({1} clipe(s)).", it.name, r.count) : tr("{0} no playhead ({1} clipe(s)).", it.name, r.count));
         var f = r.fit || {};
@@ -494,11 +599,9 @@
         if (f.ignored) msg += " " + tr("Ajustar até o corte só funciona com Sobrepor: o item entrou inteiro.");
         else if (f.noCut) msg += " " + tr("Não há corte depois do playhead: o item entrou inteiro.");
         else if (f.asked && f.noLengthen) msg += " " + tr("O Premiere não deixou esticar: os clipes curtos ficaram como estavam.");
-        var t = r.transitions || {};
-        if (t.added) msg += " " + tr("{0} transição(ões) colada(s).", t.added);
-        if (t.failed) msg += " " + tr("{0} transição(ões) não entraram: veja o Log.", t.failed);
-        if (t.unset) msg += " " + tr("O item tem transição, mas no modo clipe a clipe o painel não consegue ler qual. No Editar do item, use Sequência inteira ou escolha uma transição.");
-        var undos = 1 + (f.corrected ? 1 : 0) + (t.added ? 1 : 0);
+        var trans = transitionsMessage(r.transitions, d, read, error);
+        if (trans) msg += " " + trans;
+        var undos = 1 + (f.corrected ? 1 : 0) + (r.transitions.steps || 0);
         msg += " " + firstUseMessage(r, undos > 1 ? tr("{0} Ctrl+Z desfazem os clipes.", undos) : tr("Um Ctrl+Z desfaz os clipes."));
         if (r.count > 1 && !state.opts.each) msg += " " + (r.selected ? tr("Os clipes ficaram selecionados: Ctrl+L liga vídeo e áudio.") : tr("Vídeo e áudio entram separados: selecione e use Ctrl+L para ligar."));
         if (r.missingTracks && r.missingTracks.length) msg += " " + tr("Faixa não encontrada: {0}. Usei Subir faixas.", r.missingTracks.join(", "));
@@ -1052,7 +1155,7 @@
     function fitContent() {
         var h = window.innerHeight;
         if (!h) return;
-        var used = $("appHeader").offsetHeight + $("status").offsetHeight;
+        var used = $("appHeader").offsetHeight + $("pasteBox").offsetHeight + $("status").offsetHeight;
         $("content").style.height = Math.max(80, h - used) + "px";
     }
 
@@ -1070,6 +1173,7 @@
         window.addEventListener("resize", fitContent);
         setTimeout(fitContent, 300);
         show($("confirmBar"), false);
+        show($("pasteBox"), false);
         show($("editor"), false);
         show($("pickBar"), false);
         var host = P.hostVersion();
@@ -1109,7 +1213,7 @@
         on("btnSaveTracks", "click", saveTracks);
         on("editGroup", "change", setGroup);
         on("btnSaveTransition", "click", saveTransition);
-        on("editWhole", "change", setWhole);
+        on("editPaste", "change", setPaste);
         on("btnReadTracks", "click", readTracks);
         on("btnCloseEditor", "click", function () { state.editingId = null; renderList(); renderEditor(); });
 
@@ -1154,6 +1258,9 @@
         // confirmação e log
         on("btnConfirmYes", "click", function () { var fn = state.confirm; closeConfirm(); if (fn) fn(); });
         on("btnConfirmNo", "click", closeConfirm);
+        on("btnPasteClips", "click", function () { answerPaste("clips"); });
+        on("btnPasteSource", "click", function () { answerPaste("whole"); });
+        on("btnPasteCancel", "click", cancelPaste);
         on("btnCopyLog", "click", copyLog);
         on("btnClearLog", "click", function () { logLines = []; $("log").textContent = ""; });
 
