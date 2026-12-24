@@ -133,6 +133,8 @@ var HSI18n = (function () {
         "Todos": "All",
         "Apagar selecionados": "Delete selected",
         "Concluir": "Done",
+        "Não consegui ler o arquivo da biblioteca ou do perfil. Confira se a pasta está disponível e tente de novo.": "I couldn't read the library or profile file. Check that the folder is available and try again.",
+        "O arquivo biblioteca.json está danificado, e o painel não mexeu nele. Restaure uma cópia, ou mude o nome dele para começar uma biblioteca nova, e use Recarregar.": "The biblioteca.json file is damaged, and the panel left it alone. Restore a copy, or rename it to start a new library, and use Reload.",
         "A biblioteca não abriu. Use Recarregar antes de mudar alguma coisa.": "The library didn't open. Use Reload before changing anything.",
         "Abrir a pasta de itens": "Open the items folder",
         "Abrindo a pasta": "Opening the folder",

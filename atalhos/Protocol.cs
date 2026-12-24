@@ -47,6 +47,14 @@ namespace HelmetSelect.Hotkeys
             "Connection: Upgrade\r\n" +
             "Sec-WebSocket-Accept: " + AcceptKey(key) + "\r\n\r\n";
 
+        /// <summary>False for a web page: a site open in the browser can also reach localhost, and must not press keys in
+        /// Premiere. Browsers always send the page's address in Origin, and pages can't change it.</summary>
+        public static bool OriginAllowed(string origin)
+        {
+            if (!Uri.TryCreate(origin ?? "", UriKind.Absolute, out var uri)) return origin != "null";
+            return (uri.Scheme != "http" && uri.Scheme != "https") || uri.IsLoopback;
+        }
+
         // ---------- frames ----------
 
         public const int OpText = 1, OpClose = 8, OpPing = 9, OpPong = 10;

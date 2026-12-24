@@ -48,6 +48,12 @@
         return { format: FORMAT, profiles: [p], items: [], currentProfile: p.id };
     }
 
+    // O texto é mesmo de uma biblioteca? (Arquivo vazio, cortado ou de outra coisa: não.)
+    function isLibraryText(text) {
+        try { var raw = JSON.parse(String(text)); return !!raw && Array.isArray(raw.profiles) && Array.isArray(raw.items); }
+        catch (e) { return false; }
+    }
+
     // Texto do biblioteca.json -> biblioteca. Coisas estranhas são descartadas; nunca quebra.
     function parse(text, firstProfileName) {
         var raw = null;
@@ -530,8 +536,8 @@
     }
 
     return {
-        FORMAT: FORMAT,
         empty: empty,
+        isLibraryText: isLibraryText,
         parse: parse,
         stringify: stringify,
         profileById: profileById,
@@ -551,7 +557,6 @@
         orphanEntries: orphanEntries,
         listItems: listItems,
         itemByHotkey: itemByHotkey,
-        tagOf: tagOf,
         sequenceNameFor: sequenceNameFor,
         hasTag: hasTag,
         mediaFolderName: mediaFolderName,

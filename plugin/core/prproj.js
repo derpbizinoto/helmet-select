@@ -529,10 +529,8 @@
 
     return {
         STANDARD: STANDARD,
-        toText: toText,
         read: read,
         readTargets: readTargets,
-        classify: classify,
         timeOffset: timeOffset,
         snapAlign: snapAlign,
         roundAlign: roundAlign,

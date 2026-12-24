@@ -42,10 +42,14 @@ var HSFiles = (function () {
         return null;
     }
 
+    // Texto de um arquivo; null se ele não existe. Existe mas não abre (nuvem fora do ar, arquivo em
+    // uso) é erro: quem chama não pode confundir com "ainda não existe" e gravar por cima.
     async function readText(folder, name) {
-        var f = await child(folder, name);
-        if (!f || f.isFolder) return "";
-        try { return String(await f.read()); } catch (e) { return ""; }
+        var list = (await folder.getEntries()) || [];
+        var f = list.filter(function (e) { return !e.isFolder && String(e.name).toLowerCase() === name.toLowerCase(); })[0];
+        if (!f) return null;
+        try { return String(await f.read()); }
+        catch (e) { throw new Error("Não consegui ler o arquivo da biblioteca ou do perfil. Confira se a pasta está disponível e tente de novo."); }
     }
 
     async function writeText(folder, name, text) {

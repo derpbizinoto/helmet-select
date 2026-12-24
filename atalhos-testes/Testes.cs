@@ -38,6 +38,14 @@ namespace HelmetSelect.Hotkeys.Tests
                 Eq(null, Protocol.HeaderValue(head, "Origin"));
             });
 
+            Test("recusa página da web, aceita o painel", () =>
+            {
+                foreach (var ok in new[] { null, "", "file://", "uxp://com.derpbizinoto.helmetselect", "http://localhost:8787", "http://127.0.0.1" })
+                    Yes(Protocol.OriginAllowed(ok), "devia aceitar: " + ok);
+                foreach (var bad in new[] { "https://exemplo.com", "http://exemplo.com:8787", "https://localhost.exemplo.com", "null" })
+                    Yes(!Protocol.OriginAllowed(bad), "devia recusar: " + bad);
+            });
+
             Test("frames de 3 tamanhos", () =>
             {
                 Eq(2 + 5, Protocol.Frame(Protocol.OpText, new byte[5]).Length);

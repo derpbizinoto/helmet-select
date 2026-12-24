@@ -125,6 +125,7 @@ namespace HelmetSelect.Hotkeys
                 Log.Write(n + " panel(s) connected");
                 _ui.Post(_ => Refresh(), null);
             };
+            bridge.Refused += origin => Log.Write("refused a connection from " + origin);
             _bridge = bridge;
             _keys = new KeyboardHook(OnDigit);
             if (!_keys.Start()) _error = "Windows didn't let this program listen to the keyboard.";

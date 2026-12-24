@@ -6,6 +6,8 @@
 - Os itens entram a partir das **faixas selecionadas na timeline** (V e A). Com todas ou nenhuma selecionada, ficam nas faixas em que foram salvos. O painel salva o projeto a cada uso para saber quais estão selecionadas. A faixa de destino pelo nome continua valendo primeiro.
 - Saíram o **Subir faixas**, o **Grupo aleatório** e a **transição escolhida no Editar**. As transições do próprio item continuam entrando. Grupos salvos somem da biblioteca; os itens deles ficam.
 - Ao salvar um item, a sequência dele fica na pasta **Helmet Select** do painel Projeto, em vez de ser apagada. Assim, usar o item no mesmo projeto não precisa importá-lo: essa importação chegou a travar o Premiere por alguns minutos.
+- Se o arquivo da biblioteca não abrir ou estiver danificado, o painel avisa e não mexe nele. Antes, ele podia começar uma biblioteca vazia e gravar por cima.
+- **Helmet Select Hotkeys:** os atalhos agora aceitam teclas simuladas, como as do Stream Deck. E o programa recusa conexões de páginas da web.
 
 ## 1.1.0
 

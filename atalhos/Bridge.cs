@@ -33,6 +33,9 @@ namespace HelmetSelect.Hotkeys
         /// <summary>Raised (on a worker thread) when a panel connects or disconnects, with the new count.</summary>
         public event Action<int> ClientsChanged;
 
+        /// <summary>Raised (on a worker thread) when a web page tried to connect, with its address.</summary>
+        public event Action<string> Refused;
+
         /// <summary>Answers a text message from a panel (on a worker thread); null means no answer.</summary>
         public Func<string, Task<string>> OnText;
 
@@ -106,7 +109,9 @@ namespace HelmetSelect.Hotkeys
                 c.Stream = tcp.GetStream();
                 string head = await ReadHead(c.Stream, ct);
                 string key = head == null ? null : Protocol.HeaderValue(head, "Sec-WebSocket-Key");
-                if (key == null) { tcp.Close(); return; }
+                if (key == null) return;
+                string origin = Protocol.HeaderValue(head, "Origin");
+                if (!Protocol.OriginAllowed(origin)) { Refused?.Invoke(origin); return; }
                 var resp = Encoding.ASCII.GetBytes(Protocol.HandshakeResponse(key));
                 await c.Stream.WriteAsync(resp, 0, resp.Length, ct);
                 int count;

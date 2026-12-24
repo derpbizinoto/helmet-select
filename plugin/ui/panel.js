@@ -113,9 +113,11 @@
         folders = null;
         var f = await getFolders();
         var text = await F.readText(f.base, "biblioteca.json");
+        // um arquivo danificado não pode virar uma biblioteca vazia gravada por cima dele
+        if (text !== null && !L.isLibraryText(text)) throw new Error(tr("O arquivo biblioteca.json está danificado, e o painel não mexeu nele. Restaure uma cópia, ou mude o nome dele para começar uma biblioteca nova, e use Recarregar."));
         state.lib = L.parse(text, tr("Geral"));
         state.libOk = true;
-        if (!text) await saveLib();
+        if (text === null) await saveLib();
         log("biblioteca: " + f.base.nativePath + " (" + state.lib.items.length + " itens)");
     }
     async function saveLib() {
@@ -1166,7 +1168,7 @@
         on("btnConfirmYes", "click", function () { var fn = state.confirm; closeConfirm(); if (fn) fn(); });
         on("btnConfirmNo", "click", closeConfirm);
         on("btnPasteClips", "click", function () { answerPaste("clips"); });
-        on("btnPasteSource", "click", function () { answerPaste("whole"); });
+        on("btnPasteWhole", "click", function () { answerPaste("whole"); });
         on("btnPasteCancel", "click", cancelPaste);
         on("btnCopyLog", "click", copyLog);
         on("btnClearLog", "click", function () { logLines = []; $("log").textContent = ""; });

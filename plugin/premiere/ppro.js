@@ -952,7 +952,6 @@ var HSPremiere = (function () {
     }
 
     return {
-        START_MARKER: START_MARKER,
         getContext: getContext,
         saveSelection: saveSelection,
         insertItem: insertItem,

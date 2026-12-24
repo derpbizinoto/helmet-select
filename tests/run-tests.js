@@ -902,6 +902,17 @@ testAsync("sequência inteira: todas selecionadas, tecla recusada ou sem efeito 
     const r = await p.go({}, true);
     assert.deepStrictEqual([r.done, p.st.keys.length, p.active() === p.tpl], [false, 0, true]);
 });
+testAsync("biblioteca: arquivo que falta, que não abre e danificado são coisas diferentes", async () => {
+    const ctx = vm.createContext({ require: () => ({}) });
+    vm.runInContext(read("premiere/files.js") + "\nthis.HSFiles = HSFiles;", ctx);
+    const folder = (list) => ({ getEntries: async () => list });
+    const file = (fn) => ({ name: "Biblioteca.json", isFolder: false, read: fn });
+    const get = (list) => ctx.HSFiles.readText(folder(list), "biblioteca.json");
+    assert.strictEqual(await get([]), null);
+    assert.strictEqual(await get([file(async () => "")]), "");
+    await assert.rejects(get([file(async () => { throw new Error("offline"); })]), /Não consegui ler/);
+    assert.deepStrictEqual(["", "{lixo", "[]", "{}", L.stringify(L.empty("Geral"))].map(L.isLibraryText), [false, false, false, false, true]);
+});
 testAsync("leitura binária: cache por data e tamanho", async () => {
     let meta = { size: 3, dateModified: new Date(1) }, reads = 0;
     const entry = { getMetadata: async () => meta, read: async (o) => { assert.strictEqual(o.format, "bin"); reads++; return new Uint8Array([1, 2, 3]).buffer; } };

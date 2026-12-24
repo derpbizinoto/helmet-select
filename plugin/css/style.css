@@ -8,7 +8,6 @@
 @font-face { font-family: "Roboto"; src: url("../fonts/Roboto-SemiBold.ttf"); font-weight: 600; }
 @font-face { font-family: "Roboto"; src: url("../fonts/Roboto-Bold.ttf"); font-weight: 700; }
 
-
 :root {
     --bg-primary: #100B18;
     --bg-surface: #191222;
@@ -109,16 +108,6 @@ h1 {
     margin-bottom: var(--space-4);
 }
 .card-title { display: flex; align-items: center; height: 22px; font-size: 14px; font-weight: 600; margin-bottom: var(--space-3); color: var(--text-primary); }
-.group-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
-    color: var(--color-accent);
-    margin: 18px 0 var(--space-2);
-    padding-top: 14px;
-    border-top: 1px solid #765496;
-}
-.card-body > .group-label:first-child, .card > .group-label:first-child { margin-top: 0; padding-top: 0; border-top-width: 0; }
 .hint { font-size: 11px; line-height: 1.45; color: var(--text-secondary); opacity: 0.85; margin-top: 6px; }
 
 /* ---------- botões e campos ---------- */
@@ -157,61 +146,21 @@ h1 {
 }
 .input:hover { border-color: #9C74C2; }
 .input:focus { border-color: var(--color-accent); }
-.input.full { width: 100%; box-sizing: border-box; }
-.input.wide { width: 220px; }
 .input.mid { width: 170px; }
 /* colunas dos cartões de edição: rótulo 90 + campo 260 (ou 150 + 100) + botão */
 .input.field { width: 260px; }
-.input.field-a { width: 150px; }
-.input.field-b { width: 100px; }
-.btn.w { width: 84px; padding: 0; }
-.chip.field-b { width: 100px; padding: 0; box-sizing: border-box; }
 
 .action-row { display: flex; align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }
 .action-row > * { margin-right: var(--space-2); }
 .action-row .hint { margin-top: 0; }
 .field-label { font-size: 12px; color: var(--text-secondary); }
 
-/* ---------- lista de marcadores ---------- */
+/* ---------- lista ---------- */
 
 .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .seq-info { font-size: 12px; color: var(--color-accent); font-weight: 500; }
 
-.list-sep { height: 1px; background-color: #765496; margin: 6px 0 var(--space-3); }
-.list-head, .row { display: flex; align-items: center; }
-.list-head {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    padding: 0 var(--space-2) var(--space-1);
-    border-bottom: 1px solid #765496;
-}
-.list { max-height: 340px; overflow-y: auto; }
-.row {
-    height: 24px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-sm);
-    font-size: 12px;
-    color: var(--text-primary);
-}
-.row:hover { background-color: rgba(137, 80, 217, 0.12); }
-.row.selected { background: var(--nav-selected); }
-
-.c { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-right: var(--space-2); }
-.c.swatch { width: 10px; height: 10px; min-width: 10px; border-radius: 5px; padding: 0; margin-right: var(--space-2); }
-.list-head .c.swatch { background-color: transparent; }
-.c.tc { width: 104px; min-width: 104px; font-family: var(--font-mono); }
-.c.tc.off { color: var(--color-warning); }
-.c.name { flex: 2; min-width: 40px; }
-.c.comment { flex: 3; min-width: 0; color: var(--text-secondary); }
-.c.type { width: 72px; min-width: 72px; color: var(--text-secondary); }
-.c.dur { width: 80px; min-width: 80px; font-family: var(--font-mono); color: var(--text-secondary); }
-.c.editing { overflow: visible; }
-.cell-input { width: 100%; height: 22px; }
-
 .empty { padding: var(--space-4) var(--space-2); font-size: 12px; color: var(--text-secondary); }
-
-.diag { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
 
 /* ---------- barra de status ---------- */
 
@@ -242,8 +191,6 @@ h1 {
 .row-tools { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: var(--space-3); }
 .row-tools > * { margin-top: 0 !important; margin-right: 10px; margin-bottom: 6px; align-self: center; }
 .grow { flex: 1 1 140px; min-width: 120px; }
-.sep { width: 1px; height: 18px; background-color: #765496; }
-.row-tools .sep, .edit-row .sep { margin-left: 4px; margin-right: 14px; }
 
 .btn-ghost { background-color: transparent; color: var(--text-secondary); border-color: #765496; }
 .btn-ghost:hover { color: var(--text-primary); background-color: var(--color-border); }
@@ -267,12 +214,6 @@ h1 {
 }
 .chip:hover { border-color: #9C74C2; color: var(--text-primary); }
 .chip.on { background: var(--nav-selected); border-color: var(--color-primary); color: var(--text-primary); }
-.color-chip { width: 30px; padding: 0; margin-right: 6px; display: flex; align-items: center; justify-content: center; }
-.color-chip .dot { width: 12px; height: 12px; border-radius: 6px; }
-
-.row.anchor { border: 1px solid var(--color-accent); }
-
-.counts { font-size: 12px; color: var(--color-accent); margin-top: var(--space-3); }
 
 .edit-row { display: flex; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .edit-row > * { margin-top: 0 !important; margin-right: 10px; margin-bottom: 6px; align-self: center; }
@@ -293,8 +234,6 @@ h1 {
 }
 .confirm > * { margin-top: 0 !important; margin-right: 10px; align-self: center; }
 
-.hint.top { margin-top: 0; margin-bottom: var(--space-3); }
-.warnings { font-size: 12px; color: var(--color-warning); margin-top: var(--space-2); }
 .text-preview {
     margin-top: var(--space-2);
     padding: var(--space-2);
@@ -309,17 +248,6 @@ h1 {
     color: var(--text-primary);
 }
 
-/* ================= fase 3 ================= */
-.textarea {
-    display: block;
-    width: 100%;
-    height: 90px;
-    margin-top: var(--space-2);
-    padding: var(--space-2);
-    box-sizing: border-box;
-    font-family: var(--font-mono);
-    font-size: 11px;
-}
 
 /* cartões recolhíveis */
 .card.collapsed { padding-bottom: 12px; }
@@ -327,15 +255,8 @@ h1 {
 .card-title:hover { color: var(--color-accent); }
 .card-arrow { color: var(--color-accent); font-size: 10px; width: 16px; }
 
-.legend-row { display: flex; align-items: center; margin-top: var(--space-2); }
-.legend-row > * { margin-top: 0 !important; align-self: center; }
-.legend-row .dot { width: 10px; height: 10px; min-width: 10px; border-radius: 5px; margin-right: var(--space-2); }
-.legend-row .field-label { width: 72px; min-width: 72px; margin-right: 10px; }   /* bolinha 18 + 72 = 90, como os rótulos */
-
-/* painel estreito: some a coluna Duração e o tipo encolhe (o resto continua legível) */
+/* painel estreito */
 @media (max-width: 520px) {
-    .c.dur { display: none; }
-    .c.type { width: 64px; min-width: 64px; }
     .edit-label { width: 70px; min-width: 70px; }
 }
 

@@ -66,29 +66,29 @@
                     <span class="edit-label">Atalho</span>
                     <select id="editHotkey" class="input field"></select>
                 </div>
-                <div class="edit-row" id="rowMedia">
+                <div class="edit-row">
                     <span class="edit-label">Mídia</span>
                     <span class="preview" id="editMedia"></span>
                     <div role="button" id="btnCopyMedia" class="btn btn-secondary btn-sm">Copiar para a biblioteca</div>
                 </div>
-                <div class="edit-row" id="rowVideoTrack">
+                <div class="edit-row">
                     <span class="edit-label">Faixa de vídeo</span>
                     <input id="editVideoTrack" class="input field" type="text" placeholder="Nome da faixa (opcional)" />
                 </div>
-                <div class="edit-row" id="rowAudioTrack">
+                <div class="edit-row">
                     <span class="edit-label">Faixa de áudio</span>
                     <input id="editAudioTrack" class="input field" type="text" placeholder="Nome da faixa (opcional)" />
                     <div role="button" id="btnSaveTracks" class="btn btn-secondary btn-sm">Salvar faixas</div>
                 </div>
-                <div class="edit-row" id="rowPaste">
+                <div class="edit-row">
                     <span class="edit-label">Ao colar</span>
                     <select id="editPaste" class="input field"></select>
                 </div>
-                <div class="edit-row" id="rowPasteHint">
+                <div class="edit-row">
                     <span class="edit-label"></span>
                     <span class="preview">Automático: os clipes entram um a um e o painel recria as transições do item. Se o item tiver transição de áudio ou com ajustes personalizados, ele pergunta antes de colar. Clipe a clipe: sempre um a um, com as transições nos ajustes padrão. Sequência inteira: a sequência do item é copiada e colada com as teclas do Premiere, com Sobrepor ou Inserir, e as transições vêm com todos os ajustes. Precisa do Helmet Select Hotkeys aberto. O que estava copiado no Premiere é trocado.</span>
                 </div>
-                <div class="edit-row" id="rowReadTracks">
+                <div class="edit-row">
                     <span class="edit-label"></span>
                     <div role="button" id="btnReadTracks" class="btn btn-ghost btn-sm">Ver nomes das faixas</div>
                     <span class="preview" id="trackNames"></span>
@@ -204,7 +204,7 @@
         <div class="paste-title" id="pasteTitle"></div>
         <div class="paste-text" id="pasteText"></div>
         <div class="action-row">
-            <div role="button" id="btnPasteSource" class="btn btn-primary btn-sm">Adicionar a sequência inteira</div>
+            <div role="button" id="btnPasteWhole" class="btn btn-primary btn-sm">Adicionar a sequência inteira</div>
             <div role="button" id="btnPasteClips" class="btn btn-secondary btn-sm"></div>
             <div role="button" id="btnPasteCancel" class="btn btn-ghost btn-sm">Cancelar</div>
         </div>
