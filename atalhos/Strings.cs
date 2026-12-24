@@ -29,6 +29,7 @@ namespace HelmetSelect.Hotkeys
             ["Help text"] =
                 "Com o Premiere na frente, Ctrl+Alt+1 a 9 usam os itens com atalho do painel Helmet Select, mesmo sem clicar no painel. " +
                 "O painel precisa estar aberto no Premiere. Ele se conecta sozinho a este programa, só dentro do seu computador.\n\n" +
+                "Quando um item entra pela Sequência inteira, este programa aperta as teclas de copiar e colar do Premiere (Ctrl+A, Ctrl+C e Ctrl+V ou Ctrl+Shift+V).\n\n" +
                 "Stream Deck: crie um botão com a ação Tecla de atalho (Hotkey) = Ctrl+Alt+número.\n\n" +
                 "Enquanto os atalhos estiverem ligados, Ctrl+Alt+1 a 9 não chegam ao Premiere. Em outros programas, as teclas funcionam normalmente. " +
                 "Em teclados ABNT2, AltGr conta como Ctrl+Alt.",
@@ -40,6 +41,7 @@ namespace HelmetSelect.Hotkeys
             ["Help text"] =
                 "With Premiere in front, Ctrl+Alt+1 to 9 use the Helmet Select panel's items with a shortcut, even without clicking the panel. " +
                 "The panel must be open in Premiere. It connects to this program by itself, only inside your computer.\n\n" +
+                "When an item goes in as a Whole sequence, this program presses Premiere's copy and paste keys (Ctrl+A, Ctrl+C and Ctrl+V or Ctrl+Shift+V).\n\n" +
                 "Stream Deck: make a button with the Hotkey action = Ctrl+Alt+number.\n\n" +
                 "While the hotkeys are on, Ctrl+Alt+1 to 9 don't reach Premiere. In other programs the keys work as usual. " +
                 "On keyboards where AltGr types symbols, AltGr counts as Ctrl+Alt.",

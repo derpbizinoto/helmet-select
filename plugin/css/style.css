@@ -157,7 +157,6 @@ h1 {
 }
 .input:hover { border-color: #9C74C2; }
 .input:focus { border-color: var(--color-accent); }
-.input.num { width: 64px; }
 .input.full { width: 100%; box-sizing: border-box; }
 .input.wide { width: 220px; }
 .input.mid { width: 170px; }

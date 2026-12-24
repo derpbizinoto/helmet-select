@@ -353,48 +353,25 @@ test("pairSources: camada de ajuste com camada de ajuste", () => {
     assert.strictEqual(R.pairSources([src[1]], [{ kind: "video" }])[0], null);
 });
 // ---------- grupos aleatórios, transições, ajustar até o corte ----------
-test("grupo aleatório: criar, membros, mover, apagar", () => {
-    let lib = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }, { id: "q", name: "H" }],
-        items: [{ id: "a", name: "A", file: "a.prproj", profileId: "p" }, { id: "b", name: "B", file: "b.prproj", profileId: "p" }] }), "G");
-    lib = L.addGroup(lib, "Whoosh", "p");
-    const g = lib.items.filter(L.isRandom)[0];
-    assert.strictEqual(g.file, "");
-    lib = L.updateItem(lib, "a", { group: g.id });
-    lib = L.updateItem(lib, "b", { group: g.id });
-    assert.deepStrictEqual(L.groupMembers(lib, g.id).map((x) => x.id), ["a", "b"]);
-    // grupo sobrevive a salvar e abrir
-    lib = L.parse(L.stringify(lib), "G");
-    assert.strictEqual(L.groupMembers(lib, g.id).length, 2);
-    assert.throws(() => L.updateItem(lib, g.id, { group: g.id }));
-    assert.throws(() => L.updateItem(lib, g.id, { profileId: "q" }));
-    // mudar de perfil tira do grupo
-    const moved = L.updateItem(lib, "a", { profileId: "q" });
-    assert.strictEqual(L.itemById(moved, "a").group, "");
-    assert.throws(() => L.updateItem(moved, "a", { group: g.id }));
-    // apagar o grupo solta os itens
-    const gone = L.removeItem(lib, g.id);
-    assert.strictEqual(L.itemById(gone, "b").group, "");
-    // grupo que não existe é descartado na leitura
-    const bad = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }], items: [{ id: "a", name: "A", file: "a.prproj", profileId: "p", group: "zzz" }] }), "G");
-    assert.strictEqual(bad.items[0].group, "");
+test("biblioteca da 1.1.0: grupos aleatórios saem, transição escolhida é ignorada", () => {
+    const old = { profiles: [{ id: "p", name: "G" }], items: [
+        { id: "g", name: "Sorteio", kind: "random", profileId: "p", hotkey: 1 },
+        { id: "a", name: "A", kind: "clip", file: "a.prproj", profileId: "p", group: "g", hotkey: 2, transition: { matchName: "AE.X", frames: 10 } }] };
+    const lib = L.parse(JSON.stringify(old), "G");
+    assert.deepStrictEqual(lib.items.map((i) => [i.id, i.hotkey, i.file]), [["a", 2, "a.prproj"]]);
+    ["kind", "group", "transition"].forEach((k) => assert.ok(!(k in lib.items[0]), k));
+    const pkg = L.parsePackage(JSON.stringify({ format: 1, kind: "helmet-select-profile", profile: { name: "G" }, items: old.items }));
+    assert.deepStrictEqual(pkg.items.map((i) => i.id), ["a"]);
 });
-test("sorteio não repete o último", () => {
-    const m = [{ id: "a" }, { id: "b" }, { id: "c" }];
-    for (let i = 0; i < 20; i++) assert.notStrictEqual(L.pickRandom(m, "b").id, "b");
-    assert.strictEqual(L.pickRandom([{ id: "a" }], "a").id, "a");
-    assert.strictEqual(L.pickRandom([], "a"), null);
-    assert.strictEqual(L.pickRandom(m, "", () => 0.999).id, "c");
-});
-test("exportar e importar com grupo", () => {
-    let lib = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }], items: [{ id: "a", name: "A", file: "a.prproj", profileId: "p" }] }), "G");
-    lib = L.addGroup(lib, "R", "p");
-    const gid = lib.items.filter(L.isRandom)[0].id;
-    lib = L.updateItem(lib, "a", { group: gid });
-    const pkg = L.parsePackage(JSON.stringify(L.exportProfile(lib, "p")));
-    const empty = L.parse("", "X");
-    const r = L.importPackage(empty, pkg);
-    assert.strictEqual(r.added.length, 2);
-    assert.strictEqual(L.itemById(r.lib, "a").group, gid);
+test("faixas selecionadas: para onde o item vai", () => {
+    const go = (tracks, targets) => { const t = L.targetOffset(tracks, targets); return [t.offset, t.track]; };
+    assert.deepStrictEqual(go([0], [false, true, false]), [1, 1]);
+    assert.deepStrictEqual(go([1, 2], [false, false, true, true]), [1, 2], "a mais baixa do item na mais baixa selecionada");
+    assert.deepStrictEqual(go([2], [true, false, false]), [-2, 0], "também desce");
+    assert.deepStrictEqual(go([1], [true, true]), [0, null], "todas: fica onde foi salvo");
+    assert.deepStrictEqual(go([1], [false, false]), [0, null], "nenhuma: fica onde foi salvo");
+    assert.deepStrictEqual(go([], [false, true]), [0, null]);
+    assert.deepStrictEqual(go([1], null), [0, null]);
 });
 test("próximo corte e lugares da seleção", () => {
     const clips = [{ start: 0, end: 100 }, { start: 100, end: 250 }, { start: 40, end: 60 }];
@@ -445,28 +422,6 @@ test("assar animação: curva guarda os pontos que precisa", () => {
     assert.ok(!R.canBake({ t: "b", v: true }));
 });
 
-test("transição: padrão, leitura defensiva e Editar", () => {
-    let lib = L.empty("Geral");
-    const pid = lib.currentProfile;
-    lib = L.addItem(lib, L.newItem(lib, "a", pid));
-    const it = lib.items[lib.items.length - 1];
-    assert.deepStrictEqual(it.transition, { matchName: "", frames: 15, where: "cuts", align: 0.5 });
-    lib = L.updateItem(lib, it.id, { transition: { matchName: "AE.ADBE Cross Dissolve New", frames: 10, where: "edges", align: 1 } });
-    assert.deepStrictEqual(L.itemById(lib, it.id).transition, { matchName: "AE.ADBE Cross Dissolve New", frames: 10, where: "edges", align: 1 });
-    const alignOf = (v) => L.updateItem(lib, it.id, { transition: { matchName: "x", frames: 5, align: v } }).items.filter((x) => x.id === it.id)[0].transition.align;
-    assert.strictEqual(alignOf("0"), 0);
-    assert.strictEqual(alignOf(0.5), 0.5);
-    assert.strictEqual(alignOf(3), 0.5);   // valores de teste da 0.3.7 voltam ao padrão
-    assert.strictEqual(alignOf(-1), 0.5);
-    assert.throws(() => L.updateItem(lib, it.id, { transition: { matchName: "x", frames: 0 } }), /1 a 600/);
-    lib = L.addGroup(lib, "g", pid);
-    const g = lib.items[lib.items.length - 1];
-    assert.throws(() => L.updateItem(lib, g.id, { transition: { matchName: "x", frames: 5 } }), /grupo aleatório/);
-    // leitura do arquivo: valores ruins viram o padrão
-    const back = L.parse(JSON.stringify(Object.assign({}, lib, { items: lib.items.map((x) => x.id === it.id ? Object.assign({}, x, { transition: { matchName: 5, frames: 9999, where: "x" } }) : x) })));
-    assert.deepStrictEqual(L.itemById(back, it.id).transition, { matchName: "5", frames: 15, where: "cuts", align: 0.5 });
-    assert.deepStrictEqual(L.itemById(L.parse(JSON.stringify(lib)), it.id).transition.where, "edges");
-});
 test("sequência inteira por item", () => {
     let lib = L.empty("Geral");
     const pid = lib.currentProfile;
@@ -476,10 +431,6 @@ test("sequência inteira por item", () => {
     lib = L.updateItem(lib, it.id, { paste: "whole" });
     assert.strictEqual(L.itemById(lib, it.id).whole, true);
     assert.strictEqual(L.itemById(L.parse(JSON.stringify(lib)), it.id).whole, true);
-    lib = L.addGroup(lib, "g", pid);
-    const g = lib.items[lib.items.length - 1];
-    assert.throws(() => L.updateItem(lib, g.id, { paste: "whole" }), /modo de colar/);
-    assert.strictEqual(L.itemById(L.parse(JSON.stringify(lib)), g.id).whole, false);
 });
 test("mensagens do programa de atalhos", () => {
     assert.deepStrictEqual(L.parseHelperMessage('{"type":"hotkey","n":3}'), { type: "hotkey", n: 3 });
@@ -488,6 +439,9 @@ test("mensagens do programa de atalhos", () => {
     assert.strictEqual(L.parseHelperMessage('{"type":"hotkey","n":10}'), null);
     assert.strictEqual(L.parseHelperMessage('{"type":"hotkey","n":2.5}'), null);
     assert.strictEqual(L.parseHelperMessage('{"type":"apagar"}'), null);
+    assert.deepStrictEqual(L.parseHelperMessage('{"type":"pasted","id":4,"ok":true,"why":""}'), { type: "pasted", id: 4, ok: true, why: "" });
+    assert.deepStrictEqual(L.parseHelperMessage('{"type":"pasted","id":4,"ok":false,"why":"front"}'), { type: "pasted", id: 4, ok: false, why: "front" });
+    assert.deepStrictEqual(["1.1.0", "1.2.0", "1.10.0", "2.0.0", "", "x"].map(L.helperCanPaste), [false, true, true, true, false, false]);
     assert.strictEqual(L.parseHelperMessage("lixo"), null);
 });
 test("transição: nome para mostrar", () => {
@@ -495,37 +449,15 @@ test("transição: nome para mostrar", () => {
     assert.strictEqual(L.transitionLabel("AE.Impact_Push"), "Impact Push");
     assert.strictEqual(L.transitionLabel(""), "");
 });
-test("transição: onde entra", () => {
-    // V1: 0-10 e 10-20 encostados; V2: 5-15 sozinho; áudio não conta
-    const clips = [
-        { kind: "video", track: 0, start: 0, end: 10 },
-        { kind: "video", track: 0, start: 10, end: 20 },
-        { kind: "video", track: 1, start: 5, end: 15 },
-        { kind: "audio", track: 0, start: 0, end: 20 }
-    ];
-    const key = (l) => l.map((x) => x.index + (x.toStart ? "<" : ">") + (x.single ? "1" : "2")).join(" ");
-    assert.strictEqual(key(L.transitionSpots(clips, "cuts", 0)), "1<2");
-    assert.strictEqual(key(L.transitionSpots(clips, "start", 0)), "0<1 2<1");
-    assert.strictEqual(key(L.transitionSpots(clips, "end", 0)), "1>1 2>1");
-    assert.strictEqual(key(L.transitionSpots(clips, "edges", 0)), "0<1 1>1 2<1 2>1");
-    assert.strictEqual(key(L.transitionSpots(clips, "all", 0)), "0<1 1<2 1>1 2<1 2>1");
-    // tolerância de um quadro
-    assert.strictEqual(key(L.transitionSpots([{ kind: "video", track: 0, start: 0, end: 10 }, { kind: "video", track: 0, start: 11, end: 20 }], "cuts", 1)), "1<2");
-});
-
 // ---------- apagar vários e limpar a pasta de itens ----------
-test("removeItems: vários de uma vez, grupo apagado solta os membros", () => {
-    let lib = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }],
+test("removeItems: vários de uma vez", () => {
+    const lib = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }],
         items: [{ id: "a", name: "A", file: "a.prproj", profileId: "p" }, { id: "b", name: "B", file: "b.prproj", profileId: "p" },
                 { id: "c", name: "C", file: "c.prproj", profileId: "p" }] }), "G");
-    lib = L.addGroup(lib, "Grupo", "p");
-    const g = lib.items.filter(L.isRandom)[0];
-    lib = L.updateItem(lib, "c", { group: g.id });
-    const r = L.removeItems(lib, ["a", g.id, "nao-existe"]);
-    assert.deepStrictEqual(r.removedItems.map((it) => it.id).sort(), ["a", g.id].sort());
-    assert.deepStrictEqual(r.lib.items.map((it) => it.id), ["b", "c"]);
-    assert.strictEqual(L.itemById(r.lib, "c").group, "");
-    assert.strictEqual(lib.items.length, 4, "a biblioteca original não muda");
+    const r = L.removeItems(lib, ["a", "c", "nao-existe"]);
+    assert.deepStrictEqual(r.removedItems.map((it) => it.id), ["a", "c"]);
+    assert.deepStrictEqual(r.lib.items.map((it) => it.id), ["b"]);
+    assert.strictEqual(lib.items.length, 3, "a biblioteca original não muda");
 });
 test("orphanEntries: só o que nenhum item usa, de qualquer perfil", () => {
     const lib = L.parse(JSON.stringify({ profiles: [{ id: "p", name: "G" }, { id: "q", name: "H" }],
@@ -667,6 +599,23 @@ test("tabela de padrões: cada transição é reconhecida, e um controle mudado 
     });
 });
 
+test("faixas selecionadas lidas do projeto salvo", () => {
+    const names = { "seq-item-Video-0": "1", "seq-item-Video-1": "0", "seq-item-Audio-1": "1", "seq-outra-Video-0": "0" };
+    const other = { uid: "seq-outra", name: "Outra", video: [{ clips: TWO }], audio: [{}] };
+    let xml = project([other, seqOf([{ clips: TWO }, { clips: [] }, { clips: TWO }], [{}, {}])]);
+    Object.keys(names).forEach((uid) => {
+        const at = `ObjectUID="${uid}"><ClipTrack>`;
+        assert.ok(xml.includes(at), uid);
+        xml = xml.replace(at, at + `<Track Version="4"><Node Version="1"><Properties Version="1"><MZ.TrackTargeted>${names[uid]}</MZ.TrackTargeted><MZ.TrackName>x</MZ.TrackName></Properties></Node></Track>`);
+    });
+    const want = { video: [true, false, false], audio: [false, true] };   // sem o campo = não selecionada
+    assert.deepStrictEqual(X.readTargets(Buffer.from(xml), "seq-item"), want);
+    assert.deepStrictEqual(X.readTargets(zlib.gzipSync(xml), "{SEQ-ITEM}"), want);
+    assert.deepStrictEqual(X.readTargets(Buffer.from(xml), "seq-outra"), { video: [false], audio: [false] });
+    assert.throws(() => X.readTargets(Buffer.from(xml), "nada"), /não está no projeto/);
+    assert.throws(() => X.readTargets(Buffer.from(xml), ""), /não está no projeto/);
+});
+
 const clipsOf = (tracks) => [].concat(...tracks.map((t, i) => t.clips.map((c) => ({ kind: "video", track: i, start: c[0], end: c[1] }))));
 const pastedOf = (clips, at, place) => clips.map((c, i) => ({ src: i, place: place || 0, found: true, start: c.start + at, end: c.end + at }));
 test("lugar das transições: dois lados, um lado, vários lugares, origem dos tempos", () => {
@@ -723,33 +672,26 @@ test("modo de colar: migração de whole e gravação coerente", () => {
     assert.strictEqual(L.parsePackage(JSON.stringify(L.exportProfile(lib, "p"))).items[0].paste, "whole");
 });
 test("modo de colar: regras do automático", () => {
-    const item = (extra) => Object.assign({ paste: "auto", transition: { matchName: "" }, videoTrack: "", audioTrack: "" }, extra);
+    const item = (extra) => Object.assign({ paste: "auto", videoTrack: "", audioTrack: "" }, extra);
     const no = { custom: "no" }, yes = { custom: "yes" }, unk = { custom: "unknown" };
-    const go = (it, opts, list, audio) => { const d = L.decidePaste(it, opts || {}, list, audio); return d.use + " " + d.source + " " + d.reason; };
-    assert.strictEqual(go(item(), {}, [no]), "clips file standard");
-    assert.strictEqual(go(item(), {}, []), "clips file standard");
-    assert.strictEqual(go(item(), {}, [no, yes]), "ask file custom");
-    assert.strictEqual(go(item(), { insert: true }, [yes]), "ask file custom");
-    assert.strictEqual(go(item(), {}, [no, unk]), "clips file unknown");
-    assert.strictEqual(go(item(), {}, null), "clips file unread");
-    // a manual substitui, mesmo com personalizada no item
-    assert.strictEqual(go(item({ transition: { matchName: "AE.X" } }), {}, [yes]), "clips manual manual");
-    [{ each: true }, { fit: true }, { vOffset: 1 }, { aOffset: 2 }].forEach((o) => assert.strictEqual(go(item(), o, [yes]), "ask file custom", JSON.stringify(o)));
-    assert.strictEqual(go(item({ videoTrack: "FX" }), {}, [yes]), "ask file custom");
-    assert.deepStrictEqual(L.decidePaste(item({ audioTrack: "SFX" }), { each: true, fit: true, vOffset: 1 }, [yes]).conflicts, ["each", "fit", "offset", "track"]);
-    // transição de áudio: pergunta também, mesmo com a manual (que só troca as de vídeo)
-    assert.strictEqual(go(item(), {}, [no], 1), "ask file audio");
-    assert.strictEqual(go(item(), {}, [], 2), "ask file audio");
-    assert.strictEqual(go(item(), {}, [yes], 1), "ask file custom");
-    const manual = item({ transition: { matchName: "AE.X" } });
-    assert.strictEqual(go(manual, {}, [yes], 1), "ask manual audio");
-    assert.deepStrictEqual(L.decidePaste(manual, { each: true }, [yes], 1).conflicts, ["each", "manual"]);
+    const go = (it, opts, list, audio) => { const d = L.decidePaste(it, opts || {}, list, audio); return d.use + " " + d.reason; };
+    assert.strictEqual(go(item(), {}, [no]), "clips standard");
+    assert.strictEqual(go(item(), {}, []), "clips standard");
+    assert.strictEqual(go(item(), {}, [no, yes]), "ask custom");
+    assert.strictEqual(go(item(), { insert: true }, [yes]), "ask custom");
+    assert.strictEqual(go(item(), {}, [no, unk]), "clips unknown");
+    assert.strictEqual(go(item(), {}, null), "clips unread");
+    [{ each: true }, { fit: true }].forEach((o) => assert.strictEqual(go(item(), o, [yes]), "ask custom", JSON.stringify(o)));
+    assert.strictEqual(go(item({ videoTrack: "FX" }), {}, [yes]), "ask custom");
+    assert.deepStrictEqual(L.decidePaste(item({ audioTrack: "SFX" }), { each: true, fit: true }, [yes]).conflicts, ["each", "fit", "track"]);
+    // transição de áudio: pergunta também
+    assert.strictEqual(go(item(), {}, [no], 1), "ask audio");
+    assert.strictEqual(go(item(), {}, [], 2), "ask audio");
+    assert.strictEqual(go(item(), {}, [yes], 1), "ask custom");
     // os outros dois modos não dependem do que há no item
-    assert.strictEqual(go(item({ paste: "clips" }), {}, [no], 1), "clips file mode");
-    assert.strictEqual(go(item({ paste: "whole" }), {}, null, 0), "whole file mode");
-    assert.strictEqual(go(item({ paste: "clips" }), {}, [yes]), "clips file mode");
-    assert.strictEqual(go(item({ paste: "clips", transition: { matchName: "AE.X" } }), {}, [yes]), "clips manual mode");
-    assert.strictEqual(go(item({ paste: "whole", transition: { matchName: "AE.X" } }), { each: true }, null), "whole manual mode");
+    assert.strictEqual(go(item({ paste: "clips" }), {}, [no], 1), "clips mode");
+    assert.strictEqual(go(item({ paste: "whole" }), {}, null, 0), "whole mode");
+    assert.strictEqual(go(item({ paste: "clips" }), {}, [yes]), "clips mode");
 });
 
 // ---------- colar com um Premiere de mentira ----------
@@ -771,11 +713,11 @@ function fakePremiere(refuse) {
     }
     function sequence(name, guid, tracks) {
         return { name, guid, tracks,
-            getVideoTrackCount: async () => tracks.length, getVideoTrack: async (i) => ({ getTrackItems: () => tracks[i].slice() }),
+            getVideoTrackCount: async () => tracks.length, getVideoTrack: async (i) => ({ name: "F" + (i + 1), getTrackItems: () => tracks[i].slice() }),
             getAudioTrackCount: async () => 0, getPlayerPosition: async () => time(1000) };
     }
     const template = sequence("HS · Zoom · #iteste1", "t", [[clip(0, 0, 100), clip(0, 100, 200)]]);
-    const target = sequence("Edição", "e", [[], []]);
+    const target = sequence("Edição", "e", [[], [], []]);
     const api = {
         TickTime: { createWithTicks: (s) => time(s) },
         Markers: { getMarkers: async () => ({ getMarkers: () => [] }) },
@@ -786,17 +728,21 @@ function fakePremiere(refuse) {
             ["ApplyToStart", "Duration", "ForceSingleSided", "TransitionAlignment"].forEach((k) => { self["set" + k] = (v) => { self[k] = v && v.ticksNumber !== undefined ? v.ticksNumber : v; return self; }; });
         }
     };
+    state.targets = { video: [true, true, true], audio: [] };
+    state.saved = 0;
     const proj = {
+        path: "C:\\p.prproj", save: async () => { state.saved++; return true; },
         getSequences: async () => [template, target],
         lockedAccess: (fn) => { locked = true; try { fn(); } finally { locked = false; } },
         executeTransaction: (fn, label) => { const list = []; fn({ addAction: (a) => { list.push(a); return true; } }); list.forEach((a) => a.run()); state.undo.push(label); return true; }
     };
-    const ctx = vm.createContext({ HSLibrary: L, HSPrproj: X, HSFiles: {}, require: () => api, setTimeout });
+    const ctx = vm.createContext({ HSLibrary: L, HSPrproj: Object.assign({}, X, { readTargets: (bytes, guid) => { assert.deepStrictEqual([bytes, guid], ["bytes", "e"]); if (!state.targets) throw new Error("x"); return state.targets; } }),
+        HSFiles: { readPath: async () => "bytes" }, require: () => api, setTimeout });
     vm.runInContext(read("premiere/ppro.js") + "\nthis.HSPremiere = HSPremiere;", ctx);
     state.use = (trans, opts, extra) => {
         const r = readXml(project([seqOf([{ clips: TWO, trans }])]));
-        return ctx.HSPremiere.insertItem({ project: proj, sequence: target, ticksPerFrame: TPF }, Object.assign({ id: "iteste1", name: "Zoom", transition: { matchName: "" } }, extra), "x", opts || {},
-            extra ? { manual: true } : { transitions: r.transitions, fileClips: r.clips }, () => {});
+        return ctx.HSPremiere.insertItem({ project: proj, sequence: target, ticksPerFrame: TPF }, Object.assign({ id: "iteste1", name: "Zoom" }, extra), "x", opts || {},
+            { transitions: r.transitions, fileClips: r.clips }, () => {});
     };
     return state;
 }
@@ -806,7 +752,10 @@ function testAsync(name, fn) { asyncTests.push([name, fn]); }
 
 testAsync("colar: todas numa transação, com faixa e lugar certos", async () => {
     const p = fakePremiere(() => false);
-    const r = await p.use([CUT, HEAD], { vOffset: 1 });
+    p.targets.video = [false, true, false];
+    const r = await p.use([CUT, HEAD]);
+    assert.strictEqual(p.saved, 1);
+    assert.deepStrictEqual(Array.from(r.tracks.used), ["V2"]);
     assert.strictEqual(p.undo.length, 2);
     assert.deepStrictEqual([r.transitions.added, r.transitions.steps, r.transitions.problems.length], [2, 1, 0]);
     assert.deepStrictEqual(p.added.map((x) => [x.name, x.at, x.track, x.o.ApplyToStart, x.o.ForceSingleSided, x.o.Duration, x.o.TransitionAlignment]),
@@ -827,12 +776,131 @@ testAsync("colar: alinhamento em fração, arredondado só se for recusado", asy
     const r = await p.use([odd, HEAD]);
     assert.deepStrictEqual([r.transitions.added, r.transitions.steps, p.added[0].o.TransitionAlignment], [2, 1, 0.5]);
 });
-testAsync("colar: Inserir e transição escolhida no Editar", async () => {
+testAsync("colar: Inserir", async () => {
     const p = fakePremiere(() => false);
-    let r = await p.use([CUT], { insert: true });
+    const r = await p.use([CUT], { insert: true });
     assert.strictEqual(r.transitions.added, 1);
-    r = await p.use([CUT], {}, { transition: { matchName: "AE.B", frames: 3, where: "edges", align: 0.5 } });
-    assert.deepStrictEqual([r.transitions.added, p.added.slice(1).map((x) => [x.name, x.o.Duration])], [2, [["AE.B", 30], ["AE.B", 30]]]);
+});
+testAsync("colar: faixas selecionadas, faixa pelo nome e leitura que falha", async () => {
+    let p = fakePremiere(() => false);
+    let r = await p.use([CUT]);   // todas selecionadas
+    assert.deepStrictEqual([p.added[0].track, r.tracks.used.length, r.tracks.unread], [0, 0, false]);
+    p = fakePremiere(() => false); p.targets = null;
+    r = await p.use([CUT]);
+    assert.deepStrictEqual([p.added[0].track, r.tracks.unread], [0, true]);
+    // com a faixa do item pelo nome, nem salva o projeto; se ela não existe, vale a selecionada
+    p = fakePremiere(() => false); p.targets.video = [false, true, false];
+    r = await p.use([CUT], {}, { videoTrack: "f3" });
+    assert.deepStrictEqual([p.added[0].track, p.saved], [2, 0]);
+    r = await p.use([CUT], {}, { videoTrack: "nada" });
+    assert.deepStrictEqual([p.added[1].track, p.saved, Array.from(r.missingTracks)], [1, 1, ["nada"]]);
+});
+// salvar guarda a sequência no projeto: usar logo depois não importa nada (a importação de um item
+// recém-salvo travou o Premiere de verdade)
+testAsync("salvar: a sequência fica na pasta e o uso seguinte não importa", async () => {
+    const run = async (libEmpty) => {
+        const st = { imports: 0, deleted: 0, moved: [], sets: 0 }, T = (n) => ({ ticksNumber: Number(n) });
+        const clip = { getName: async () => "c", getTrackIndex: async () => 0, getStartTime: async () => T(0), getEndTime: async () => T(100) };
+        const seq = (name, guid, items) => ({ name, guid, getVideoTrackCount: async () => 1, getVideoTrack: async () => ({ getTrackItems: () => items }), getAudioTrackCount: async () => 0,
+            getPlayerPosition: async () => T(0), getInPoint: async () => T(0), getOutPoint: async () => T(0), createSetInPointAction: () => () => {}, createSetOutPointAction: () => () => {} });
+        const main = seq("Edição", "e", [clip]), sub = seq("Edição Sub", "s", [clip]), all = [main];
+        main.getSelection = async () => ({ getTrackItems: async () => [clip] });
+        main.createSubsequence = async () => { all.push(sub); st.active = sub; return sub; };   // pior caso: a nova fica aberta
+        sub.getProjectItem = async () => ({ createSetNameAction: (n) => () => { sub.name = n; } });
+        const bin = { name: "Helmet Select", getItems: async () => [] };
+        const project = { path: "C:\\p.prproj", save: async () => true, getSequences: async () => all.slice(), importSequences: async () => { st.imports++; return false; },
+            getActiveSequence: async () => st.active || main, setActiveSequence: async (q) => { st.sets++; st.active = q; return true; },
+            deleteSequence: async (q) => { st.deleted++; all.splice(all.indexOf(q), 1); return true; },
+            getRootItem: async () => ({ getItems: async () => [bin], createMoveItemAction: (pi, to) => () => st.moved.push(to.name) }),
+            lockedAccess: (fn) => fn(), executeTransaction: (fn) => { const l = []; fn({ addAction: (a) => { l.push(a); return true; } }); l.forEach((a) => a()); return true; } };
+        const lib = { save: async () => true, close: async () => true, importSequences: async () => true, getSequences: async () => (libEmpty ? [] : [{ name: sub.name, guid: "g-lib" }]) };
+        const api = { TickTime: { createWithTicks: T }, FolderItem: { cast: (x) => x }, Markers: { getMarkers: async () => ({ createAddMarkerAction: () => () => {} }) },
+            Project: { createProject: async () => lib }, CloseProjectOptions: function () { this.setPromptIfDirty = () => this; } };
+        const c = vm.createContext({ HSLibrary: L, HSPrproj: X, HSFiles: {}, require: () => api, setTimeout: (f) => setTimeout(f, 0) });
+        vm.runInContext(read("premiere/ppro.js") + "\nthis.HSPremiere = HSPremiere;", c);
+        const pctx = { project, sequence: main, ticksPerFrame: 1 }, item = { id: "inovo1", name: "Novo" };
+        try { st.data = await c.HSPremiere.saveSelection(pctx, item, "C:\\i.prproj", () => {}, null); } catch (e) { st.error = e.message; }
+        try { st.tpl = await c.HSPremiere._util.prepareTemplate(pctx, Object.assign({ sequenceId: "g-lib" }, item), "x", () => {}); } catch (e) { st.useError = e.message; }
+        return Object.assign(st, { sub, main });
+    };
+    let s = await run(false);
+    assert.deepStrictEqual([s.error, s.useError, s.data.sequenceId, s.data.binned, s.deleted, s.imports], [undefined, undefined, "g-lib", true, 0, 0]);
+    assert.deepStrictEqual(s.moved, ["Helmet Select"]);
+    assert.ok(s.tpl.seq === s.sub && s.tpl.imported === false);
+    assert.ok(s.active === s.main && s.sets === 1);   // volta para a sequência da pessoa
+    // salvar falhou: a sequência sai do projeto, e a importação recusada dá o aviso certo
+    s = await run(true);
+    assert.match(s.error, /ficou vazio/);
+    assert.deepStrictEqual([s.deleted, s.moved.length, s.imports], [1, 0, 1]);
+    assert.match(s.useError, /não conseguiu importar/);
+});
+// Sequência inteira: um Premiere de mentira com foco, área de transferência e a regra de faixas do
+// Colar vista no Premiere de verdade (a mais baixa selecionada; sem nenhuma, as do item).
+function fakePaste(o) {
+    o = Object.assign({ focused: true, targets: [false, true, false], start: 0, mark: null, refuse: "" }, o);
+    const T = (n) => ({ ticksNumber: Number(n) }), st = { keys: [], closed: 0, board: null };
+    const clip = (track, start, end) => ({ track, getName: async () => "c", getTrackIndex: async () => track, getStartTime: async () => T(start), getEndTime: async () => T(end), start, end });
+    const seq = (name, guid, clips, at) => {
+        const s = { name, guid, clips, at, sel: [] };
+        return Object.assign(s, { getVideoTrackCount: async () => 3, getVideoTrack: async (i) => ({ getTrackItems: () => s.clips.filter((c) => c.track === i) }), getAudioTrackCount: async () => 0,
+            getPlayerPosition: async () => T(s.at), setPlayerPosition: async (t) => { s.at = t.ticksNumber; return true; },
+            clearSelection: async () => { s.sel = []; return true; }, getSelection: async () => ({ getTrackItems: async () => s.sel }) });
+    };
+    const tpl = seq("HS · Zoom · #iteste1", "t", [clip(1, o.start, o.start + 100), clip(1, o.start + 100, o.start + 150)], 0);
+    const mine = seq("Edição", "e", [clip(0, 0, 5000)], 1000);
+    let active = mine;
+    const project = { path: "p", save: async () => true, getSequences: async () => [mine, tpl], getActiveSequence: async () => active,
+        openSequence: async () => true, setActiveSequence: async (s) => { active = s; return true; }, closeSequence: async (s) => { st.closed++; if (active === s) active = mine; return true; } };
+    const press = async (key) => {
+        st.keys.push(key + "@" + active.guid);
+        if (o.refuse === key) return { ok: false, why: "front" };
+        if (key === "focus") { if (o.focused) active = active === tpl ? mine : tpl; o.focused = o.deaf ? false : true; return { ok: true }; }
+        if (!o.focused) return { ok: true };
+        if (key === "all") active.sel = active.clips.slice();
+        if (key === "copy") st.board = active.sel.slice();
+        if (key === "overwrite" || key === "insert") {
+            const first = Math.min(...st.board.map((c) => c.start)), low = Math.min(...st.board.map((c) => c.track)), to = o.targets.indexOf(true);
+            st.board.forEach((c) => active.clips.push(clip(to < 0 ? c.track : c.track - low + to, c.start - first + active.at, c.end - first + active.at)));
+            active.at += 150;
+        }
+        return { ok: true };
+    };
+    const api = { TickTime: { createWithTicks: T }, Markers: { getMarkers: async () => ({ getMarkers: () => [] }) } };
+    const c = vm.createContext({ HSLibrary: L, HSPrproj: Object.assign({}, X, { readTargets: () => ({ video: o.targets, audio: [] }) }), HSFiles: { readPath: async () => "b" }, require: () => api, setTimeout: (f) => setTimeout(f, 0) });
+    vm.runInContext(read("premiere/ppro.js") + "\nthis.HSPremiere = HSPremiere;", c);
+    const go = (opts, noHelper) => c.HSPremiere.pasteWhole({ project, sequence: mine, ticksPerFrame: 10 }, { id: "iteste1", name: "Zoom" }, "x", opts || {}, noHelper ? null : press, () => {});
+    return { st, mine, tpl, go, active: () => active, pasted: () => mine.clips.slice(1).map((c) => [c.track, c.start, c.end]) };
+}
+testAsync("sequência inteira: copia do item, cola na sua e fecha a aba", async () => {
+    let p = fakePaste({ start: 300 });
+    let r = await p.go();
+    assert.deepStrictEqual(p.st.keys, ["all@t", "copy@t", "overwrite@e"]);
+    assert.deepStrictEqual([r.done, r.match, Array.from(r.used)], [true, true, ["V2"]]);
+    assert.deepStrictEqual(p.pasted().map((x) => x[0]), [1, 1]);
+    assert.deepStrictEqual([p.st.closed, p.active() === p.mine], [1, true]);
+    // nenhuma selecionada: fica na faixa salva; Inserir usa a outra tecla
+    p = fakePaste({ targets: [false, false, false] });
+    r = await p.go({ insert: true });
+    assert.deepStrictEqual([p.st.keys[2], r.match, r.used.length, p.pasted()[0][0]], ["insert@e", true, 0, 1]);
+});
+testAsync("sequência inteira: timeline fora de foco usa Shift+3 e nunca cola na sequência do item", async () => {
+    const p = fakePaste({ focused: false });
+    const r = await p.go();
+    assert.deepStrictEqual(p.st.keys, ["all@t", "focus@t", "all@t", "copy@t", "overwrite@e"]);
+    assert.deepStrictEqual([r.match, p.tpl.clips.length], [true, 2]);
+});
+testAsync("sequência inteira: todas selecionadas, tecla recusada ou sem efeito não mexem na timeline", async () => {
+    let p = fakePaste({ targets: [true, true, true] });
+    await assert.rejects(p.go(), /todas as faixas selecionadas/);
+    assert.strictEqual(p.st.keys.length, 0);
+    for (const o of [{ refuse: "all" }, { refuse: "copy" }, { refuse: "overwrite" }, { focused: false, deaf: true }]) {
+        p = fakePaste(o);
+        const r = await p.go();
+        assert.deepStrictEqual([r.done, r.why, p.pasted().length, p.mine.at, p.active() === p.mine], [false, o.refuse ? "front" : "nochange", 0, 1000, true]);
+    }
+    p = fakePaste({});   // sem o Hotkeys: só abre a sequência do item
+    const r = await p.go({}, true);
+    assert.deepStrictEqual([r.done, p.st.keys.length, p.active() === p.tpl], [false, 0, true]);
 });
 testAsync("leitura binária: cache por data e tamanho", async () => {
     let meta = { size: 3, dateModified: new Date(1) }, reads = 0;

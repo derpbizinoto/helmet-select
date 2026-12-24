@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -121,6 +122,31 @@ namespace HelmetSelect.Hotkeys
 
         public static string HelloMessage(string version) =>
             "{\"type\":\"hello\",\"app\":\"" + AppName + "\",\"version\":\"" + (version ?? "").Replace("\\", "").Replace("\"", "") + "\"}";
+
+        // ---------- messages from the panel ----------
+
+        /// <summary>{"type":"paste","id":1,"key":"focus"}: press one of Premiere's keys. "focus" is Shift+3 (timeline),
+        /// "all" Ctrl+A, "copy" Ctrl+C, "overwrite" Ctrl+V and "insert" Ctrl+Shift+V.</summary>
+        public sealed class PasteRequest
+        {
+            public int Id;
+            public string Key;
+        }
+
+        /// <summary>The paste request in a panel message, or null for anything else.</summary>
+        public static PasteRequest ParsePaste(string json)
+        {
+            json = json ?? "";
+            if (!Regex.IsMatch(json, "\"type\"\\s*:\\s*\"paste\"")) return null;
+            var id = Regex.Match(json, "\"id\"\\s*:\\s*([0-9]{1,9})\\b");
+            var key = Regex.Match(json, "\"key\"\\s*:\\s*\"(focus|all|copy|overwrite|insert)\"");
+            if (!id.Success || !key.Success) return null;
+            return new PasteRequest { Id = int.Parse(id.Groups[1].Value), Key = key.Groups[1].Value };
+        }
+
+        /// <summary>why: "" when the key was pressed (see PasteKeys.Press).</summary>
+        public static string PastedMessage(int id, string why) =>
+            "{\"type\":\"pasted\",\"id\":" + id + ",\"ok\":" + (why == "" ? "true" : "false") + ",\"why\":\"" + why + "\"}";
 
         // ---------- keys ----------
 

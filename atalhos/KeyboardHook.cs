@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -26,10 +25,6 @@ namespace HelmetSelect.Hotkeys
         private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr GetModuleHandle(string lpModuleName);
 
@@ -41,7 +36,6 @@ namespace HelmetSelect.Hotkeys
         private readonly LowLevelKeyboardProc _proc; // kept in a field so the GC never collects the callback
         private readonly Action<int> _onDigit;
         private readonly bool[] _held = new bool[10];
-        private readonly Dictionary<uint, bool> _isPremiere = new Dictionary<uint, bool>();
         private IntPtr _hook;
 
         public KeyboardHook(Action<int> onDigit)
@@ -88,7 +82,7 @@ namespace HelmetSelect.Hotkeys
                         if (keyDown)
                         {
                             int digit = Protocol.DigitFor(vk, Down(VK_CONTROL), Down(VK_MENU), Down(VK_SHIFT), Down(VK_LWIN) || Down(VK_RWIN));
-                            if (digit > 0 && PremiereInFront())
+                            if (digit > 0 && Foreground.IsPremiere())
                             {
                                 bool repeat = _held[d];
                                 _held[d] = true;
@@ -106,25 +100,6 @@ namespace HelmetSelect.Hotkeys
                 catch (Exception ex) { Log.Write("keyboard error: " + ex.Message); }
             }
             return CallNextHookEx(_hook, nCode, wParam, lParam);
-        }
-
-        /// <summary>Premiere Pro is the window in front. The answer per process id is remembered.</summary>
-        private bool PremiereInFront()
-        {
-            var hwnd = GetForegroundWindow();
-            if (hwnd == IntPtr.Zero) return false;
-            GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0) return false;
-            if (_isPremiere.TryGetValue(pid, out bool yes)) return yes;
-            try
-            {
-                using (var p = Process.GetProcessById((int)pid))
-                    yes = Protocol.IsPremiere(p.ProcessName);
-            }
-            catch { yes = false; }
-            if (_isPremiere.Count > 200) _isPremiere.Clear();
-            _isPremiere[pid] = yes;
-            return yes;
         }
     }
 }

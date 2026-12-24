@@ -33,6 +33,9 @@ namespace HelmetSelect.Hotkeys
         /// <summary>Raised (on a worker thread) when a panel connects or disconnects, with the new count.</summary>
         public event Action<int> ClientsChanged;
 
+        /// <summary>Answers a text message from a panel (on a worker thread); null means no answer.</summary>
+        public Func<string, Task<string>> OnText;
+
         public Bridge(string version, int port = Protocol.Port)
         {
             _version = version;
@@ -125,7 +128,11 @@ namespace HelmetSelect.Hotkeys
                     }
                     if (frame.Opcode == Protocol.OpPing)
                         await Write(c, Protocol.Frame(Protocol.OpPong, frame.Payload));
-                    // text from the panel is not used yet
+                    if (frame.Opcode == Protocol.OpText && OnText != null)
+                    {
+                        string answer = await OnText(Encoding.UTF8.GetString(frame.Payload));
+                        if (answer != null) await Write(c, Protocol.TextFrame(answer));
+                    }
                 }
             }
             catch { /* the panel closed, Premiere quit, or the bridge stopped */ }

@@ -111,7 +111,7 @@ namespace HelmetSelect.Hotkeys
         {
             if (_bridge != null) return;
             _error = null;
-            var bridge = new Bridge(Version);
+            var bridge = new Bridge(Version) { OnText = OnPanelText };
             try { bridge.Start(); }
             catch (SocketException ex)
             {
@@ -151,6 +151,16 @@ namespace HelmetSelect.Hotkeys
                 int got = await bridge.Send(Protocol.HotkeyMessage(n));
                 Log.Write("Ctrl+Alt+" + n + (got > 0 ? " sent to the panel" : " — no panel connected"));
             });
+        }
+
+        /// <summary>The panel is copying an item's sequence and asks for one of Premiere's keys.</summary>
+        private static async Task<string> OnPanelText(string text)
+        {
+            var r = Protocol.ParsePaste(text);
+            if (r == null) return null;
+            string why = await PasteKeys.Press(r);
+            Log.Write("Key " + r.Key + (why == "" ? " pressed" : " not pressed: " + why));
+            return Protocol.PastedMessage(r.Id, why);
         }
 
         // ---------- menu ----------

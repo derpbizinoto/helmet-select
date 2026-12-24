@@ -76,6 +76,13 @@ var HSFiles = (function () {
         return value;
     }
 
+    // Bytes de um arquivo pelo caminho, sem guardar nada (o projeto aberto muda a cada salvamento).
+    async function readPath(path) {
+        var entry = await entryAt(String(path || "").replace(/^\\\\\?\\/, ""));
+        if (!entry || entry.isFolder) throw new Error("Não achei o arquivo do projeto.");
+        return await readBytes(entry);
+    }
+
     async function copyFile(entry, destFolder) {
         await entry.copyTo(destFolder, { overwrite: true });
         return join(destFolder, entry.name);
@@ -133,6 +140,7 @@ var HSFiles = (function () {
         readText: readText,
         writeText: writeText,
         readParsed: readParsed,
+        readPath: readPath,
         copyFile: copyFile,
         copyFolder: copyFolder,
         isEmpty: isEmpty,

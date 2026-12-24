@@ -3,10 +3,11 @@
 //   salvar: In/Out na área da seleção -> createSubsequence -> devolve o In/Out -> tira os clipes
 //           que não estavam selecionados -> marcador de início -> nome com etiqueta ->
 //           salva o projeto -> projeto novo (salvo ANTES de importar, senão sai vazio) ->
-//           importSequences nele -> salva e fecha.
+//           importSequences nele -> salva e fecha -> a sequência vai para a pasta "Helmet Select".
 //   usar:   importSequences do .prproj do item (se ainda não estiver no projeto) ->
 //           createCloneTrackItemAction de cada clipe, deslocado para o marcador cair no playhead;
-//           ou, em "Sequência inteira", abre a sequência do item no Monitor de origem.
+//           ou, em "Sequência inteira", copia a sequência do item e cola na timeline (pasteWhole).
+//           Antes de duplicar, salva o projeto para ler as faixas selecionadas (selectedTracks).
 // APIs (referência oficial, 25.6+): Project (getActiveProject, getActiveSequence, getSequences,
 // lockedAccess, executeTransaction, importSequences, createProject, open, save, close,
 // deleteSequence, getRootItem, path), Sequence (getSelection, getPlayerPosition,
@@ -16,7 +17,7 @@
 // getEndTime, getInPoint, getName, isAdjustmentLayer, createSetEndAction, createMoveAction),
 // TrackItemSelection, Markers, FolderItem, ClipProjectItem (getMediaFilePath, isSequence,
 // canChangeMediaPath, changeMediaFilePath: direto, sem desfazer), VideoTrack/AudioTrack.name,
-// SourceMonitor (openProjectItem, setPosition), TransitionFactory, AddTransitionOptions, Guid,
+// Project.openSequence/setActiveSequence/closeSequence (26.2), TransitionFactory, AddTransitionOptions, Guid,
 // CloseProjectOptions, TickTime. Regra do 26.3: toda ação create*Action é criada dentro de
 // project.lockedAccess.
 var HSPremiere = (function () {
@@ -173,8 +174,9 @@ var HSPremiere = (function () {
             });
         }
         if (!sub) throw new Error("O Premiere não criou a sequência da seleção.");
-        log("sequência temporária: " + sub.name);
+        log("sequência da seleção: " + sub.name);
 
+        var saved = null;
         try {
             // 2) tira o que estava na área mas não foi selecionado
             var subItems = await allClipItems(sub);
@@ -241,7 +243,7 @@ var HSPremiere = (function () {
             if (!found) throw new Error("O arquivo do item ficou vazio: o Premiere não copiou a sequência.");
             log("item gravado: " + libPath);
 
-            return {
+            saved = {
                 sequenceId: guidText(found.guid),
                 sequenceName: String(found.name || seqName),
                 durationTicks: end - start,
@@ -250,15 +252,29 @@ var HSPremiere = (function () {
                 mediaResult: media
             };
         } finally {
-            // 5) a sequência temporária sai do seu projeto
-            try {
+            // se não deu certo, a sequência sai do seu projeto
+            if (!saved) try {
                 var gone = await ctx.project.deleteSequence(sub);
-                log(gone ? "sequência temporária apagada do projeto" : "AVISO: a sequência temporária ficou no projeto");
-            } catch (e) { log("AVISO: não apaguei a sequência temporária (" + e.message + ")"); }
+                log(gone ? "sequência da seleção apagada do projeto" : "AVISO: a sequência da seleção ficou no projeto");
+            } catch (e) { log("AVISO: não apaguei a sequência da seleção (" + e.message + ")"); }
         }
+        // 5) a sequência fica no projeto, na pasta "Helmet Select": é o molde que o primeiro uso
+        // importaria (findImported acha pela etiqueta). Importar um item recém-salvo no mesmo projeto
+        // já travou o Premiere 26.5.2 por 3 minutos.
+        await keepActive(ctx, sub, log);
+        saved.binned = await moveToBin(ctx.project, sub, log);
+        return saved;
     }
 
     // ---------- usar um item ----------
+    // Se a sequência guardada ficou aberta na timeline, volta para a que estava em uso.
+    async function keepActive(ctx, sub, log) {
+        try {
+            var now = await ctx.project.getActiveSequence();
+            if (now && guidText(now.guid) === guidText(sub.guid)) await ctx.project.setActiveSequence(ctx.sequence);
+        } catch (e) { log("AVISO: não voltei para a sua sequência (" + e.message + ")"); }
+    }
+
     async function findImported(ctx, item) {
         var list = (await ctx.project.getSequences()) || [];
         for (var i = 0; i < list.length; i++) if (L.hasTag(list[i].name, item)) return list[i];
@@ -269,14 +285,18 @@ var HSPremiere = (function () {
         var a = ppro();
         if (!item.sequenceId) throw new Error("O item não tem o código da sequência. Salve-o de novo.");
         var guid = a.Guid && a.Guid.fromString ? a.Guid.fromString(item.sequenceId) : item.sequenceId;
+        log("importando o item: " + path);
+        var t0 = Date.now();
+        var took = function () { return " (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)"; };
         var ok = await ctx.project.importSequences(path, [guid]);
-        if (!ok) throw new Error("O Premiere não importou o item. O arquivo ainda existe?");
+        if (!ok) { log("importSequences → " + ok + took()); throw new Error("O Premiere não conseguiu importar o item. Veja o Log."); }
         for (var tries = 0; tries < 20; tries++) {
             var seq = await findImported(ctx, item);
-            if (seq) { log("item importado para o projeto: " + seq.name); return seq; }
+            if (seq) { log("item importado para o projeto: " + seq.name + took()); return seq; }
             await sleep(250);
         }
-        throw new Error("O Premiere não importou o item. O arquivo ainda existe?");
+        log("o Premiere aceitou a importação, mas a sequência não apareceu" + took());
+        throw new Error("O Premiere não conseguiu importar o item. Veja o Log.");
     }
 
     // A sequência do item (o "molde") dentro do projeto aberto; importa na primeira vez.
@@ -301,10 +321,24 @@ var HSPremiere = (function () {
         return (video.length ? video : all).map(function (d) { return { start: d.startTicks, end: d.endTicks }; });
     }
 
-    // opts: { insert, vOffset, aOffset, fit (ajustar até o próximo corte), each (em cada clipe
-    // selecionado) }.
-    // source: de onde vêm as transições: { manual: true } (a do Editar) ou { transitions, fileClips }
-    // (lidas do .prproj; transitions null = não deu para ler).
+    // Faixas selecionadas na timeline (V/A). A API não tem como perguntar, e o Premiere só grava isso
+    // no arquivo do projeto: por isso o painel salva o projeto e lê de lá (HSPrproj.readTargets).
+    // Devolve { video: [true/false], audio: [true/false] } ou null (o motivo vai para o Log).
+    async function selectedTracks(ctx, log) {
+        try {
+            var path = String(ctx.project.path || "");
+            if (!path) throw new Error("O projeto ainda não foi salvo nenhuma vez.");
+            if (!(await ctx.project.save())) throw new Error("O Premiere não salvou o projeto atual.");
+            var t = HSPrproj.readTargets(await HSFiles.readPath(path), guidText(ctx.sequence.guid));
+            var names = function (letter, list) { return list.map(function (on, i) { return on ? letter + (i + 1) : ""; }).filter(Boolean).join(" ") || "nenhuma"; };
+            log("faixas selecionadas: vídeo " + names("V", t.video) + " (de " + t.video.length + ") · áudio " + names("A", t.audio) + " (de " + t.audio.length + ")");
+            return t;
+        } catch (e) { log("AVISO: não li as faixas selecionadas (" + e.message + ")"); return null; }
+    }
+
+    // opts: { insert, fit (ajustar até o próximo corte), each (em cada clipe selecionado) }.
+    // source: as transições lidas do .prproj: { transitions, fileClips } (transitions null = não deu
+    // para ler).
     // Ajustar até o corte: na MESMA transação (um Ctrl+Z), o fim dos clipes do molde é mudado,
     // os clipes são duplicados e o fim do molde volta ao que era. Assim o Sobrepor não apaga
     // nada depois do corte. Se o Premiere duplicar sem respeitar o fim novo, o painel corrige
@@ -317,30 +351,35 @@ var HSPremiere = (function () {
         var items = await allClipItems(seq);
         if (!items.length) throw new Error("A sequência do item está vazia.");
         // (Sequência inteira não passa por aqui: colar a sequência pela API sempre a aninha, então
-        // o painel usa openInSource.)
+        // o painel usa pasteWhole.)
         var anchor = await anchorOf(seq, items);
         var playhead = (await ctx.sequence.getPlayerPosition()).ticksNumber;
         var tol = ctx.ticksPerFrame;
         var info = [];
         for (var d = 0; d < items.length; d++) info.push(await describeItem(items[d]));
 
-        // faixa de destino pelo nome: a faixa mais baixa do item cai na faixa com esse nome
-        var vOff = opts.vOffset || 0, aOff = opts.aOffset || 0, missing = [], used = [];
-        if (item.videoTrack || item.audioTrack) {
-            var names = await trackNames(ctx.sequence);
-            var pick = function (wanted, kind, list, fallback) {
-                if (!wanted) return fallback;
-                var lows = info.filter(function (x) { return x.kind === kind; }).map(function (x) { return x.track; });
-                if (!lows.length) return fallback;
-                var idx = L.matchTrack(list, wanted);
-                if (idx < 0) { missing.push(wanted); log("faixa \"" + wanted + "\" não existe nesta sequência. Faixas: " + list.join(", ")); return fallback; }
-                used.push(wanted);
-                return idx - Math.min.apply(null, lows);
-            };
-            vOff = pick(item.videoTrack, "video", names.video, vOff);
-            aOff = pick(item.audioTrack, "audio", names.audio, aOff);
-            log("deslocamento de faixas: V " + vOff + " · A " + aOff);
-        }
+        // faixa de destino: a do item, pelo nome; senão, a selecionada na timeline (nos dois casos, a
+        // faixa mais baixa do item cai nela); senão, as faixas em que o item foi salvo
+        var vOff = 0, aOff = 0, missing = [], tracks = { used: [], unread: false };
+        var names = item.videoTrack || item.audioTrack ? await trackNames(ctx.sequence) : null;
+        var targets, asked = false;
+        var place = async function (kind, letter, wanted) {
+            var mine = info.filter(function (x) { return x.kind === kind; }).map(function (x) { return x.track; });
+            if (!mine.length) return 0;
+            if (wanted) {
+                var idx = L.matchTrack(names[kind], wanted);
+                if (idx >= 0) return idx - Math.min.apply(null, mine);
+                missing.push(wanted);
+                log("faixa \"" + wanted + "\" não existe nesta sequência. Faixas: " + names[kind].join(", "));
+            }
+            if (!asked) { asked = true; targets = await selectedTracks(ctx, log); tracks.unread = !targets; }
+            var t = L.targetOffset(mine, targets && targets[kind]);
+            if (t.track !== null) tracks.used.push(letter + (t.track + 1));
+            return t.offset;
+        };
+        vOff = await place("video", "V", item.videoTrack);
+        aOff = await place("audio", "A", item.audioTrack);
+        log("deslocamento de faixas: V " + vOff + " · A " + aOff);
 
         // onde o item entra: no playhead, ou no começo de cada clipe selecionado
         var fit = { asked: !!opts.fit, ignored: false, noCut: false, corrected: 0, noLengthen: false, cuts: 0 };
@@ -459,8 +498,8 @@ var HSPremiere = (function () {
             }
         }
 
-        // duplicar os clipes não traz as transições: o painel recria as do item (ou a escolhida no
-        // Editar) nos clipes colados (mais um Ctrl+Z)
+        // duplicar os clipes não traz as transições: o painel recria as do item nos clipes
+        // colados (mais um Ctrl+Z)
         var trans = null;
         try { trans = await pasteTransitions(ctx, item, source, info, plan.expected, fresh, places.length, tol, log); }
         catch (e) { log("AVISO: transições: " + e.message); trans = { error: e.message }; }
@@ -470,7 +509,7 @@ var HSPremiere = (function () {
         var selected = opts.each ? false : selectItems(ctx, fresh.map(function (x) { return x.item; }));
         return {
             count: plan.expected.length, places: places.length, imported: tpl.imported, binned: tpl.binned,
-            selected: selected, missingTracks: missing, usedTracks: used, fit: fit,
+            selected: selected, missingTracks: missing, tracks: tracks, fit: fit,
             pushed: pushed, nativeInsert: nativeInsert, transitions: trans
         };
     }
@@ -490,30 +529,10 @@ var HSPremiere = (function () {
         return HSFiles.readParsed(path, function (bytes) { return HSPrproj.read(bytes, item); });
     }
 
-    // Lista das transições de vídeo que o Premiere conhece (matchNames), para o Editar.
+    // Lista das transições de vídeo que este Premiere tem (matchNames).
     async function transitionNames() {
         var names = (await val(ppro().TransitionFactory.getVideoTransitionMatchNames())) || [];
         return names.map(String).filter(function (n) { return !!n; });
-    }
-
-    // Lugares da transição escolhida no Editar, no mesmo formato de HSPrproj.planJobs.
-    function manualJobs(ctx, t, clips, pasted, tol, log) {
-        var out = { jobs: [], lost: [], shortened: 0, dropped: 0 };
-        var label = L.transitionLabel(t.matchName);
-        var spots = L.transitionSpots(clips, t.where, tol);
-        if (!spots.length) log("transição: nenhum lugar no item para \"" + t.where + "\"");
-        spots.forEach(function (sp) {
-            pasted.forEach(function (p, i) {
-                if (p.src !== sp.index) return;
-                if (!p.found) { out.lost.push(label); return; }
-                out.jobs.push({
-                    pasted: i, toStart: sp.toStart, single: sp.single, duration: t.frames * ctx.ticksPerFrame,
-                    align: sp.single ? null : (L.TRANSITION_ALIGN.indexOf(t.align) >= 0 ? t.align : 0.5),
-                    matchName: t.matchName, label: label
-                });
-            });
-        });
-        return out;
     }
 
     // Põe as transições nos clipes colados. source: veja insertItem.
@@ -532,15 +551,11 @@ var HSPremiere = (function () {
             return clip ? { src: e.src, place: e.place, found: true, start: clip.startTicks, end: clip.endTicks, item: clip.item }
                         : { src: e.src, place: e.place, found: false };
         });
-        var plan;
-        if (source.manual) plan = manualJobs(ctx, item.transition, clips, pasted, tol, log);
-        else {
-            if (!source.transitions || !source.transitions.length) return r;
-            var offset = HSPrproj.timeOffset(source.fileClips, clips, tol);
-            if (offset === null) log("AVISO: a sequência do item neste projeto não é igual à do arquivo: só entram as transições que ainda têm o mesmo corte");
-            else if (offset) log("tempos do arquivo e da API com origem diferente: " + offset + " ticks");
-            plan = HSPrproj.planJobs(source.transitions, clips, pasted, places, offset || 0, tol);
-        }
+        if (!source.transitions || !source.transitions.length) return r;
+        var offset = HSPrproj.timeOffset(source.fileClips, clips, tol);
+        if (offset === null) log("AVISO: a sequência do item neste projeto não é igual à do arquivo: só entram as transições que ainda têm o mesmo corte");
+        else if (offset) log("tempos do arquivo e da API com origem diferente: " + offset + " ticks");
+        var plan = HSPrproj.planJobs(source.transitions, clips, pasted, places, offset || 0, tol);
         r.shortened = plan.shortened; r.dropped = plan.dropped;
         plan.lost.forEach(function (n) { problem("lost", n); });
 
@@ -602,71 +617,133 @@ var HSPremiere = (function () {
         }
     }
 
-    // ---------- Sequência inteira pelo Monitor de origem ----------
-    // Colar a sequência do item pela API (createOverwriteItemAction) sempre a aninha, e a API não
-    // tem comando para soltar um aninhamento. Mas tem SourceMonitor.openProjectItem / setPosition
-    // (referência 25.6 / 26.3) e Sequence.createSetInPointAction / createSetOutPointAction (25.6).
-    // O painel abre a sequência do item no Monitor de origem com a entrada no começo do primeiro
-    // clipe e a saída no fim do último; a pessoa aperta . (Sobrepor) ou , (Inserir). Quem cola é
-    // o Premiere, que obedece o botão de aninhamento, como ao arrastar: os clipes entram soltos,
-    // com as transições e todos os ajustes delas.
-    // O Premiere põe a ENTRADA da origem no playhead. Para o marcador de início cair onde o
-    // playhead estava, o painel recua o playhead da timeline pela distância entre o começo do
-    // item e o marcador (assim o que vem antes do marcador não é cortado).
-    async function openInSource(ctx, item, path, log) {
-        var a = ppro();
+    // ---------- Sequência inteira: copiar e colar ----------
+    // A API não tem copiar e colar, e colar a sequência por ela (createOverwriteItemAction) sempre a
+    // aninha. Então o painel abre a sequência do item, e o Helmet Select Hotkeys aperta as teclas do
+    // próprio Premiere: Ctrl+A, Ctrl+C, e, de volta à sequência da pessoa, Ctrl+V ou Ctrl+Shift+V.
+    // Assim entram só os clipes, soltos, com as transições de vídeo e áudio e todos os ajustes.
+    // (Até a 1.1.0 era pelo Monitor de origem. Ele leva também as faixas VAZIAS da sequência do item,
+    // e o Sobrepor apagava o que estava embaixo.)
+    // O Premiere cola a partir da faixa mais baixa selecionada; sem nenhuma, nas faixas do item. Com
+    // TODAS selecionadas ele usaria a V1/A1, o que não é a regra do painel: aí nada é colado.
+    // O começo do item vai para o playhead. Para o marcador de início cair onde o playhead estava, o
+    // painel recua o playhead antes.
+    //   press(tecla)  "focus" (Shift+3), "all", "copy", "overwrite" ou "insert"; devolve { ok, why }.
+    //                 null = sem o programa: a sequência do item fica aberta e a pessoa copia e cola.
+    // Devolve { done, why, match (entrou igual ao item), used (faixas), unread, imported, binned }.
+    async function pasteWhole(ctx, item, path, opts, press, log) {
         var tpl = await prepareTemplate(ctx, item, path, log);
         var seq = tpl.seq;
-        var items = await allClipItems(seq);
-        if (!items.length) throw new Error("A sequência do item está vazia.");
-        var anchor = await anchorOf(seq, items);
-        // faixas da sequência do item que têm clipes: o destino de origem delas precisa estar
-        // ligado na timeline (a API não mexe nos destinos de origem; com o V1 da origem
-        // desligado, o Premiere diz "No content in sequence In/Out range")
-        var used = { video: [], audio: [] };
-        for (var u = 0; u < items.length; u++) {
-            var d0 = await describeItem(items[u]);
-            var list0 = d0.kind === "video" ? used.video : used.audio;
-            if (list0.indexOf(d0.track + 1) < 0) list0.push(d0.track + 1);
-        }
-        var num = function (x, y) { return x - y; };
-        used.video.sort(num); used.audio.sort(num);
-        log("faixas da origem com clipes: " + used.video.map(function (n) { return "V" + n; }).concat(used.audio.map(function (n) { return "A" + n; })).join(", "));
-        var start = null, end = 0;
-        for (var i = 0; i < items.length; i++) {
-            var s0 = (await items[i].getStartTime()).ticksNumber;
-            start = start === null ? s0 : Math.min(start, s0);
-            end = Math.max(end, (await items[i].getEndTime()).ticksNumber);
-        }
+        var info = await describeAll(seq);
+        if (!info.length) throw new Error("A sequência do item está vazia.");
+        var anchor = await anchorOf(seq, info.map(function (x) { return x.item; }));
+        var start = Math.min.apply(null, info.map(function (x) { return x.startTicks; }));
         var lead = Math.max(0, anchor - start);
         var playhead = (await ctx.sequence.getPlayerPosition()).ticksNumber;
         if (playhead - lead < 0) throw new Error("O playhead está perto demais do começo da sequência: o item começa antes do marcador de início. Mova o playhead para a direita.");
-        var marked = true;
+
+        var targets = await selectedTracks(ctx, log);
+        var r = { done: false, why: "", match: false, used: [], unread: !targets, imported: tpl.imported, binned: tpl.binned };
+        var kinds = ["video", "audio"].map(function (kind) {
+            var mine = info.filter(function (x) { return x.kind === kind; }).map(function (x) { return x.track; });
+            var on = (targets && targets[kind]) || [];
+            if (mine.length && Math.min.apply(null, mine) > 0 && on.length && on.indexOf(false) < 0) {
+                throw new Error("Com todas as faixas selecionadas, o Premiere colaria o item na V1 ou na A1. Na timeline, deixe selecionada só a faixa de destino, ou nenhuma (aí ele fica nas faixas em que foi salvo).");
+            }
+            var t = L.targetOffset(mine, on);
+            if (t.track !== null) r.used.push((kind === "video" ? "V" : "A") + (t.track + 1));
+            return { kind: kind, offset: t.offset };
+        });
+
+        if (!press) {
+            await ctx.sequence.setPlayerPosition(ticks(playhead - lead));
+            await activate(ctx, seq);
+            return r;
+        }
+        async function key(name) {
+            var k = await press(name);
+            log("tecla " + name + ": " + (k.ok ? "apertada" : "não apertada (" + k.why + ")"));
+            if (!k.ok) r.why = k.why;
+            return k.ok;
+        }
+        // Aperta e confere se fez efeito. Se não fez, a timeline não estava em foco: aperta Shift+3 e
+        // tenta de novo. (Com a timeline já em foco, Shift+3 troca de sequência: não vai na 1ª vez, e
+        // a sequência certa é reaberta depois dele.)
+        async function pressUntil(name, target, tries, worked) {
+            for (var round = 0; round < 2; round++) {
+                if (round) { if (!(await key("focus"))) return false; await sleep(250); }
+                if (!(await activate(ctx, target))) { r.why = "sequence"; return false; }
+                if (!(await key(name))) return false;
+                for (var t = 0; t < tries; t++) { await sleep(150); if (await worked()) return true; }
+                log("a tecla " + name + " não teve efeito");
+            }
+            r.why = "nochange";
+            return false;
+        }
+
         try {
-            runTransaction(ctx.project, "Helmet Select: entrada e saída de " + item.name, function (add) {
-                add(seq.createSetInPointAction(ticks(start)));
-                add(seq.createSetOutPointAction(ticks(end)));
+            if (!(await activate(ctx, seq))) { r.why = "sequence"; return r; }
+            // sem seleção antes: assim a seleção cheia prova que o Ctrl+A caiu nesta timeline
+            try { await seq.clearSelection(); } catch (e) { log("clearSelection: " + e.message); }
+            var all = await pressUntil("all", seq, 10, async function () {
+                var sel = await seq.getSelection();
+                return ((sel && (await sel.getTrackItems())) || []).length >= info.length;
             });
-            log("entrada " + start + " e saída " + end + " na sequência do item (marcador de início em " + anchor + ")");
-        } catch (e) { marked = false; log("AVISO: não marquei entrada e saída (" + e.message + ")"); }
-        var pi = await val(seq.getProjectItem());
-        if (!pi) throw new Error("A sequência do item não tem item no projeto.");
-        if (!a.SourceMonitor || typeof a.SourceMonitor.openProjectItem !== "function") throw new Error("Esta versão do Premiere não deixa o painel abrir o Monitor de origem.");
-        var opened = await a.SourceMonitor.openProjectItem(pi);
-        log("Monitor de origem: openProjectItem → " + opened);
-        if (opened === false) throw new Error("O Premiere não abriu a sequência do item no Monitor de origem.");
-        if (typeof a.SourceMonitor.setPosition === "function") {
-            try { await a.SourceMonitor.setPosition(ticks(start)); } catch (e) { log("setPosition: " + e.message); }
+            if (!all || !(await key("copy"))) return r;
+            await sleep(400);
+
+            if (!(await activate(ctx, ctx.sequence))) { r.why = "sequence"; return r; }
+            await ctx.sequence.setPlayerPosition(ticks(playhead - lead));
+            if (lead) log("playhead recuado em " + lead + ": o item começa antes do marcador");
+            await sleep(150);
+            var before = await timelineStamp(ctx);
+            r.done = await pressUntil(opts.insert ? "insert" : "overwrite", ctx.sequence, 30, async function () { return (await timelineStamp(ctx)) !== before; });
+            for (var n = 0; r.done && !r.match && n < 5; n++) {
+                if (n) await sleep(200);
+                r.match = pastedAsSaved(info, await describeAll(ctx.sequence), playhead - lead - start, targets ? kinds : null, ctx.ticksPerFrame);
+            }
+            log(r.done ? "colado" + (r.match ? ", igual ao item" : ", mas diferente do item") : "não colou (" + r.why + ")");
+            return r;
+        } finally {
+            await activate(ctx, ctx.sequence);
+            try { if (ctx.project.closeSequence) await ctx.project.closeSequence(seq); } catch (e) { log("AVISO: a aba do item ficou aberta (" + e.message + ")"); }
+            if (!(await activate(ctx, ctx.sequence))) log("AVISO: não voltei para a sua sequência");
+            if (!r.done) await ctx.sequence.setPlayerPosition(ticks(playhead));
         }
-        // o marcador de início do item cai no playhead de antes
-        var moved = false;
-        if (lead > 0) {
-            try {
-                moved = (await ctx.sequence.setPlayerPosition(ticks(playhead - lead))) !== false;
-                log("playhead recuado de " + playhead + " para " + (playhead - lead) + " (o item começa " + lead + " antes do marcador)");
-            } catch (e) { log("AVISO: não consegui recuar o playhead (" + e.message + ")"); }
+    }
+
+    // Deixa a sequência aberta e em uso; true se o Premiere confirmou.
+    async function activate(ctx, seq) {
+        var want = guidText(seq.guid);
+        for (var t = 0; t < 15; t++) {
+            var now = await ctx.project.getActiveSequence();
+            if (now && guidText(now.guid) === want) return true;
+            if (t === 0 || t === 7) {
+                try { await ctx.project.openSequence(seq); } catch (e) { /* o setActiveSequence decide */ }
+                await ctx.project.setActiveSequence(seq);
+            }
+            await sleep(100);
         }
-        return { marked: marked, lead: lead, moved: moved, used: used, imported: tpl.imported, binned: tpl.binned };
+        return false;
+    }
+
+    // Todo clipe do item está na timeline, no lugar e com o tamanho certos? kinds: o deslocamento de
+    // faixa de cada tipo; null (faixas não lidas) = em qualquer faixa.
+    function pastedAsSaved(info, now, shift, kinds, tol) {
+        return info.every(function (x) {
+            var off = kinds && kinds.filter(function (k) { return k.kind === x.kind; })[0].offset;
+            return now.some(function (y) {
+                return y.kind === x.kind && (!kinds || y.track === x.track + off) &&
+                    Math.abs(y.startTicks - x.startTicks - shift) <= tol && Math.abs(y.endTicks - x.endTicks - shift) <= tol;
+            });
+        });
+    }
+
+    // Retrato da timeline (clipes e playhead): muda quando alguma coisa é colada.
+    async function timelineStamp(ctx) {
+        var all = await describeAll(ctx.sequence);
+        return (await ctx.sequence.getPlayerPosition()).ticksNumber + "|" +
+            all.map(function (x) { return [x.kind, x.track, x.startTicks, x.endTicks].join(","); }).join(";");
     }
 
     async function describeAll(seq) {
@@ -882,9 +959,8 @@ var HSPremiere = (function () {
         activeTrackNames: activeTrackNames,
         copyItemMedia: copyItemMedia,
         relinkItemMedia: relinkItemMedia,
-        transitionNames: transitionNames,
         readItemTransitions: readItemTransitions,
-        openInSource: openInSource,
+        pasteWhole: pasteWhole,
         hostVersion: hostVersion,
         // usados por premiere/effects.js
         _util: {

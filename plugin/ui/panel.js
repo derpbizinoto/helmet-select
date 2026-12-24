@@ -26,11 +26,10 @@
         confirm: null,
         paste: null,    // item esperando a resposta da caixa "Como adicionar"
         folderMissing: "",
-        lastPick: {},   // grupo aleatório -> último item sorteado (para não repetir)
         libOk: false,   // false: a biblioteca não abriu (não grava nem limpa nada até abrir)
         picking: false, // "Selecionar vários": clicar marca o item em vez de usar
         picked: {},     // id -> true
-        opts: { insert: false, vOffset: 0, aOffset: 0, effects: false, fit: false, each: false }
+        opts: { insert: false, effects: false, fit: false, each: false }
     };
 
     function $(id) { return document.getElementById(id); }
@@ -152,7 +151,6 @@
         await folder.delete();
     }
     async function trashItem(it) {
-        if (L.isRandom(it)) return;
         await trashEntry(it.file);
         if (it.media) await trashEntry(L.mediaFolderName(it));
     }
@@ -179,13 +177,7 @@
         return state.lib.profiles.map(function (p) { return { value: p.id, label: p.name }; });
     }
 
-    function groupName(id) {
-        var g = id ? L.itemById(state.lib, id) : null;
-        return g ? g.name : "";
-    }
-
     function itemInfo(it) {
-        if (L.isRandom(it)) return tr("grupo aleatório · {0} item(ns)", L.groupMembers(state.lib, it.id).length);
         var parts = [];
         if (it.video) parts.push(tr("{0} vídeo", it.video));
         if (it.audio) parts.push(tr("{0} áudio", it.audio));
@@ -193,7 +185,6 @@
         if (it.media) parts.push(tr("mídia junto"));
         var tracks = [it.videoTrack, it.audioTrack].filter(Boolean);
         if (tracks.length) parts.push(tr("faixa {0}", tracks.join(" / ")));
-        if (it.group && groupName(it.group)) parts.push(tr("no grupo {0}", groupName(it.group)));
         return parts.join(" · ");
     }
 
@@ -306,7 +297,7 @@
     function deletePicked() {
         var ids = pickedIds();
         if (!ids.length) return;
-        ask(tr("Apagar {0} item(ns)? Os arquivos vão para a lixeira do Helmet Select. Os itens de um grupo apagado continuam na biblioteca.", ids.length), function () {
+        ask(tr("Apagar {0} item(ns)? Os arquivos vão para a lixeira do Helmet Select.", ids.length), function () {
             run(tr("Apagando"), async function () {
                 var r = L.removeItems(state.lib, ids);
                 for (var i = 0; i < r.removedItems.length; i++) {
@@ -336,21 +327,6 @@
             keys.push({ value: String(n), label: String(n) + (holder && holder.id !== it.id ? " (" + holder.name + ")" : "") });
         }
         fillSelect($("editHotkey"), keys, it.hotkey ? String(it.hotkey) : "");
-        var random = L.isRandom(it);
-        show($("btnMove"), !random);
-        ["rowMedia", "rowVideoTrack", "rowAudioTrack", "rowReadTracks", "rowGroup", "rowPaste", "rowPasteHint"].forEach(function (r) { show($(r), !random); });
-        // transição escolhida: na Sequência inteira não há o que escolher (as do item vêm junto)
-        ["rowTransition", "rowTransitionOpts", "rowTransitionAlign", "rowTransitionHint"].forEach(function (r) { show($(r), !random && it.paste !== "whole"); });
-        show($("rowMembers"), random);
-        if (random) {
-            var members = L.groupMembers(state.lib, it.id).map(function (m) { return m.name; });
-            setText($("editMembers"), members.length ? members.join(", ") : tr("Nenhum ainda. Abra o Editar de um item e escolha este grupo."));
-            return;
-        }
-        var groups = [{ value: "", label: tr("Nenhum") }].concat(state.lib.items.filter(function (g) {
-            return L.isRandom(g) && g.profileId === it.profileId;
-        }).map(function (g) { return { value: g.id, label: g.name }; }));
-        fillSelect($("editGroup"), groups, it.group || "");
         setText($("editMedia"), it.media ? tr("Dentro da biblioteca (viaja junto)") : tr("Referenciada (os arquivos ficam onde estão)"));
         show($("btnCopyMedia"), !it.media);
         $("editVideoTrack").value = it.videoTrack || "";
@@ -360,7 +336,6 @@
             { value: "clips", label: tr("Clipe a clipe") },
             { value: "whole", label: tr("Sequência inteira") }
         ], it.paste);
-        if (it.paste !== "whole") renderTransition(it);
     }
 
     function setPaste() {
@@ -371,62 +346,9 @@
             await saveLib();
             forgetPaste(id);
             render();
-            if (paste === "whole") return tr("O item agora abre no Monitor de origem, com as transições dele. Você cola com . (Sobrepor) ou , (Inserir).");
+            if (paste === "whole") return tr("O item agora entra copiado e colado inteiro, com as transições dele.");
             return paste === "clips" ? tr("O item agora entra sempre clipe a clipe, com as transições dele nos ajustes padrão.")
                                      : tr("O item agora entra clipe a clipe, e o painel pergunta antes se isso for perder alguma transição.");
-        });
-    }
-
-    // ---------- transição do item ----------
-    // A lista vem do Premiere (getVideoTransitionMatchNames) uma vez só; as mais comuns primeiro.
-    var COMMON_TRANSITIONS = ["cross dissolve new", "cross dissolve", "dip to black", "dip to white", "film dissolve"];
-    function loadTransitionNames() {
-        if (state.transNames || state.transLoading) return;
-        state.transLoading = true;
-        P.transitionNames().then(function (names) {
-            var rank = function (n) { var i = COMMON_TRANSITIONS.indexOf(L.transitionLabel(n).toLowerCase()); return i < 0 ? 99 : i; };
-            state.transNames = names.slice().sort(function (a, b) {
-                return rank(a) - rank(b) || L.transitionLabel(a).localeCompare(L.transitionLabel(b));
-            });
-        }, function (e) {
-            state.transNames = [];
-            log(tr("Não consegui ler a lista de transições: {0}", (e && e.message) || String(e)));
-        }).then(function () { state.transLoading = false; renderEditor(); });
-    }
-    function renderTransition(it) {
-        var t = it.transition || { matchName: "", frames: 15, where: "cuts", align: 0.5 };
-        loadTransitionNames();
-        var names = state.transNames || [];
-        if (t.matchName && names.indexOf(t.matchName) < 0) names = [t.matchName].concat(names);
-        var first = state.transNames ? tr("Usar as do item") : tr("Carregando lista…");
-        fillSelect($("editTransition"), [{ value: "", label: first }].concat(names.map(function (n) { return { value: n, label: L.transitionLabel(n) }; })), t.matchName);
-        $("editTransFrames").value = String(t.frames);
-        fillSelect($("editTransWhere"), [
-            { value: "cuts", label: tr("Nos cortes entre clipes") },
-            { value: "start", label: tr("No começo") },
-            { value: "end", label: tr("No fim") },
-            { value: "edges", label: tr("No começo e no fim") },
-            { value: "all", label: tr("Cortes, começo e fim") }
-        ], t.where);
-        // alinhamento (só nos cortes entre clipes)
-        fillSelect($("editTransAlign"), [
-            { value: "0", label: tr("Começa no corte") },
-            { value: "0.5", label: tr("Centralizada no corte") },
-            { value: "1", label: tr("Termina no corte") }
-        ], String(typeof t.align === "number" ? t.align : 0.5));
-    }
-    function saveTransition() {
-        var id = state.editingId;
-        run(tr("Transição"), async function () {
-            var t = { matchName: $("editTransition").value, frames: Number($("editTransFrames").value), where: $("editTransWhere").value, align: Number($("editTransAlign").value) };
-            state.lib = L.updateItem(state.lib, id, { transition: t });
-            await saveLib();
-            forgetPaste(id);
-            render();
-            var it = L.itemById(state.lib, id);
-            return it.transition.matchName
-                ? tr("Transição salva: {0}, {1} quadro(s). Ela entra ao colar o item.", L.transitionLabel(it.transition.matchName), it.transition.frames)
-                : tr("O item usa as transições dele.");
         });
     }
 
@@ -437,8 +359,6 @@
         $("chipEach").className = "chip" + (state.opts.each ? " on" : "");
         $("chipOverwrite").className = "chip" + (state.opts.insert ? "" : " on");
         $("chipInsert").className = "chip" + (state.opts.insert ? " on" : "");
-        $("vOffset").value = String(state.opts.vOffset);
-        $("aOffset").value = String(state.opts.aOffset);
     }
 
     // ---------- confirmação ----------
@@ -457,28 +377,18 @@
     function closeConfirm() { state.confirm = null; show($("confirmBar"), false); }
 
     // ---------- ações: itens ----------
-    // Grupo aleatório: sorteia um item do grupo (sem repetir o último, quando há mais de um).
-    function resolveItem(it) {
-        if (!L.isRandom(it)) return it;
-        var pick = L.pickRandom(L.groupMembers(state.lib, it.id), state.lastPick[it.id]);
-        if (!pick) throw new Error(tr("O grupo {0} está vazio. Abra o Editar de um item e escolha este grupo.", it.name));
-        state.lastPick[it.id] = pick.id;
-        log("sorteado do grupo " + it.name + ": " + pick.name);
-        return pick;
-    }
-
     function useItem(id) {
-        var chosen = L.itemById(state.lib, id);
-        if (!chosen) return;
-        run(tr("Usando {0}", chosen.name), async function () {
+        var it = L.itemById(state.lib, id);
+        if (!it) return;
+        run(tr("Usando {0}", it.name), async function () {
             closePaste();
-            var it = resolveItem(chosen);
-            return await placeItem(it, it !== chosen ? tr("Sorteado: {0}.", it.name) + " " : "", "");
+            return await placeItem(it, "");
         }).then(function () { if (state.paste) $("status").className = "status warn"; });   // nada entrou ainda
     }
 
     // answer: "" (primeira vez) ou a resposta da caixa "Como adicionar" ("clips" ou "whole").
-    async function placeItem(it, msg, answer) {
+    async function placeItem(it, answer) {
+        var msg = "";
         var f = await getFolders();
         var ctx = await P.getContext();
         var file = pathIn(f.items, it.file);
@@ -509,12 +419,18 @@
             });
         }
         if (d.use === "ask") {
-            state.paste = { id: it.id, custom: d.source === "manual" ? [] : d.custom.map(transitionName), audio: read.audio, conflicts: d.conflicts };
+            state.paste = { id: it.id, custom: d.custom.map(transitionName), audio: read.audio, conflicts: d.conflicts };
             renderPaste();
             return tr("{0} ainda não entrou: escolha acima como adicionar.", it.name);
         }
-        if (d.use === "whole") return sourceMessage(it, await P.openInSource(ctx, it, file, log));
-        var source = d.source === "manual" ? { manual: true } : { transitions: read && read.transitions, fileClips: read && read.clips };
+        if (d.use === "whole") {
+            var why = !helper.connected ? "closed" : !L.helperCanPaste(helper.version) ? "old" : "";
+            // com o cursor num campo do painel (Buscar, por exemplo), as teclas cairiam nele
+            try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { /* ignora */ }
+            var press = why ? null : function (key) { return askHelper({ type: "paste", key: key }); };
+            return wholeMessage(it, await P.pasteWhole(ctx, it, file, state.opts, press, log), why);
+        }
+        var source = { transitions: read && read.transitions, fileClips: read && read.clips };
         return insertMessage(it, await P.insertItem(ctx, it, file, state.opts, source, log), d, read, error);
     }
 
@@ -527,9 +443,9 @@
             var text = [];
             if (p.audio) text.push(tr("Tem {0} transição(ões) de áudio, que o painel não consegue recriar.", p.audio));
             if (p.custom.length) text.push(tr("Transição com ajustes personalizados, que o painel não consegue recriar: {0}.", nameList(p.custom)));
-            text.push(tr("Pelo Monitor de origem o item entra como foi salvo: ele abre lá e você cola com . (ponto) ou , (vírgula)."));
+            text.push(tr("Pela Sequência inteira o item entra como foi salvo, com {0}.", pasteModeName()));
             if (p.conflicts.length) {
-                var labels = { each: tr("Em cada clipe selecionado"), fit: tr("Ajustar até o próximo corte"), offset: tr("Subir faixas"), track: tr("Faixa de destino pelo nome"), manual: tr("a transição escolhida no Editar") };
+                var labels = { each: tr("Em cada clipe selecionado"), fit: tr("Ajustar até o próximo corte"), track: tr("Faixa de destino pelo nome") };
                 text.push(tr("Lá não vale: {0}.", p.conflicts.map(function (c) { return labels[c]; }).join(", ")));
             }
             setText($("pasteTitle"), tr("Como adicionar {0}?", it.name));
@@ -542,13 +458,13 @@
         fitContent();
     }
     function closePaste() { state.paste = null; renderPaste(); }
-    // o modo ou a transição do item mudou no Editar: a pergunta aberta não vale mais
+    // o modo do item mudou no Editar: a pergunta aberta não vale mais
     function forgetPaste(id) { if (state.paste && state.paste.id === id) closePaste(); }
     function answerPaste(answer) {
         var it = state.paste && L.itemById(state.lib, state.paste.id);
         if (!it) { closePaste(); return; }
         run(tr("Usando {0}", it.name), async function () {
-            var msg = await placeItem(it, "", answer);
+            var msg = await placeItem(it, answer);
             closePaste();   // só agora: se der erro (falta selecionar clipes, por exemplo), a caixa fica
             return msg;
         });
@@ -579,7 +495,7 @@
         });
         if (failed) out.push(tr("{0} transição(ões) não entraram ({1}). Veja o Log.", failed, reasons.join("; ")));
         if (d.answered && d.reason === "custom") out.push(tr("Os ajustes personalizados voltaram ao padrão: {0}.", nameList(d.custom.map(transitionName))));
-        if (d.source === "file" && !read) out.push(tr("Não consegui ler as transições do item, e os clipes entraram sem elas: {0}", trMsg(error)));
+        if (!read) out.push(tr("Não consegui ler as transições do item, e os clipes entraram sem elas: {0}", trMsg(error)));
         if (read && read.audio) out.push(d.answered ? tr("{0} transição(ões) de áudio ficaram de fora.", read.audio)
                                                     : tr("O item tem {0} transição(ões) de áudio: só a Sequência inteira pode levá-las.", read.audio));
         return out.join(" ");
@@ -604,23 +520,34 @@
         var undos = 1 + (f.corrected ? 1 : 0) + (r.transitions.steps || 0);
         msg += " " + firstUseMessage(r, undos > 1 ? tr("{0} Ctrl+Z desfazem os clipes.", undos) : tr("Um Ctrl+Z desfaz os clipes."));
         if (r.count > 1 && !state.opts.each) msg += " " + (r.selected ? tr("Os clipes ficaram selecionados: Ctrl+L liga vídeo e áudio.") : tr("Vídeo e áudio entram separados: selecione e use Ctrl+L para ligar."));
-        if (r.missingTracks && r.missingTracks.length) msg += " " + tr("Faixa não encontrada: {0}. Usei Subir faixas.", r.missingTracks.join(", "));
+        if (r.missingTracks && r.missingTracks.length) msg += " " + tr("Faixa não encontrada: {0}. Usei as selecionadas na timeline.", r.missingTracks.join(", "));
+        if (r.tracks.used.length) msg += " " + tr("Entrou a partir das faixas selecionadas: {0}.", r.tracks.used.join(", "));
+        if (r.tracks.unread) msg += " " + tr("Não consegui ler as faixas selecionadas: o item ficou nas faixas em que foi salvo. Veja o Log.");
         return msg;
     }
 
-    // Sequência inteira: o painel abre o item no Monitor de origem e a pessoa cola com . ou ,
-    function sourceMessage(it, r) {
-        var msg = tr("{0} está no Monitor de origem. Clique na timeline e aperte . (ponto) para Sobrepor ou , (vírgula) para Inserir no playhead.", it.name);
-        var u = r.used || { video: [], audio: [] };
-        var names = u.video.map(function (n) { return "V" + n; }).concat(u.audio.map(function (n) { return "A" + n; }));
-        if (names.length) msg += " " + tr("O item usa as faixas de origem {0}: na coluna da esquerda da timeline, esses quadradinhos precisam estar azuis.", names.join(", "));
-        msg += " " + tr("Deixe desligado o botão de aninhamento.");
-        if (!r.marked) msg += " " + tr("Não consegui marcar a entrada e a saída: o Monitor mostra a sequência inteira, com o vazio antes do item.");
-        if (r.moved) msg += " " + tr("O playhead recuou para o item cair alinhado ao marcador de início: não mexa nele antes de apertar a tecla.");
-        else if (r.lead > 0) msg += " " + tr("O item começa antes do marcador de início e não consegui recuar o playhead: ele vai entrar mais à direita.");
-        if (state.opts.each || state.opts.fit || state.opts.insert) msg += " " + tr("Inserir, Em cada clipe selecionado e Ajustar até o corte não valem nesse modo: escolha Sobrepor ou Inserir pela tecla.");
-        if (r.imported) msg += " " + (r.binned ? tr("Primeira vez neste projeto: a sequência do item ficou guardada na pasta Helmet Select do painel Projeto.") : tr("Primeira vez neste projeto: a sequência do item foi importada."));
-        return msg;
+    function pasteModeName() { return state.opts.insert ? tr("Inserir (empurrar)") : tr("Sobrepor"); }
+
+    // O que aconteceu na Sequência inteira. why: "closed" ou "old" quando o Helmet Select Hotkeys não
+    // pode apertar as teclas (a sequência do item ficou aberta para a pessoa copiar e colar).
+    function wholeMessage(it, r, why) {
+        var msg;
+        if (r.done) {
+            msg = tr("{0} entrou inteiro, com {1}.", it.name, pasteModeName());
+            if (!r.match) msg += " " + tr("Mas não ficou igual ao item salvo: confira a timeline.");
+            if (r.used.length) msg += " " + tr("Entrou a partir das faixas selecionadas: {0}.", r.used.join(", "));
+        } else if (why) {
+            msg = tr("Abri a sequência de {0}. Aperte Ctrl+A e Ctrl+C nela, volte para a sua sequência e cole com {1}.", it.name, state.opts.insert ? "Ctrl+Shift+V" : "Ctrl+V");
+            msg += " " + (why === "closed" ? tr("Com o Helmet Select Hotkeys aberto, o painel faz isso sozinho.")
+                                           : tr("Atualize o Helmet Select Hotkeys (instalar-hotkeys.bat) para o painel fazer isso sozinho."));
+        } else if (r.why === "timeout") {
+            msg = tr("{0} não entrou.", it.name) + " " + tr("Atualize o Helmet Select Hotkeys (instalar-hotkeys.bat) para o painel fazer isso sozinho.");
+        } else {
+            msg = tr("{0} não entrou.", it.name) + " " + tr("As teclas de copiar e colar não chegaram à timeline: clique nela e tente de novo. Veja o Log.");
+        }
+        if (r.unread) msg += " " + tr("Não consegui ler as faixas selecionadas: confira onde o item entrou.");
+        if (state.opts.each || state.opts.fit) msg += " " + tr("Em cada clipe selecionado e Ajustar até o corte não valem nesse modo.");
+        return msg + (r.done || r.imported ? " " + firstUseMessage(r, r.done ? tr("Um Ctrl+Z desfaz os clipes.") : "") : "");
     }
 
     function effectsMessage(it, r) {
@@ -657,7 +584,9 @@
             var mediaFolder = currentProfile().copyMedia ? await F.sub(f.items, L.mediaFolderName(it)) : null;
             var data = await P.saveSelection(ctx, it, pathIn(f.items, it.file), log, mediaFolder);
             var mr = data.mediaResult;
+            var binned = data.binned;
             delete data.mediaResult;
+            delete data.binned;
             Object.keys(data).forEach(function (k) { it[k] = data[k]; });
             if (mediaFolder && mr) { it.media = true; it.mediaDir = mediaFolder.nativePath; }
             state.lib = L.addItem(state.lib, it);
@@ -665,6 +594,7 @@
             $("itemName").value = "";
             renderList();
             var msg = tr("Item salvo: {0} ({1}).", it.name, itemInfo(it));
+            msg += " " + (binned ? tr("A sequência dele ficou na pasta Helmet Select do painel Projeto.") : tr("A sequência dele ficou no painel Projeto."));
             if (mediaFolder) msg += " " + (mr ? mediaMessage(mr) : tr("A mídia não foi copiada; veja o Log."));
             return msg;
         });
@@ -704,8 +634,8 @@
             await saveLib();
             render();
             var it = L.itemById(state.lib, id);
-            return it.videoTrack || it.audioTrack ? tr("Faixa de destino salva. Se a sequência não tiver uma faixa com esse nome, vale o Subir faixas.")
-                                                  : tr("Sem faixa de destino: o item usa o Subir faixas.");
+            return it.videoTrack || it.audioTrack ? tr("Faixa de destino salva. Se a sequência não tiver uma faixa com esse nome, valem as selecionadas na timeline.")
+                                                  : tr("Sem faixa de destino: o item usa as faixas selecionadas na timeline.");
         });
     }
 
@@ -714,28 +644,6 @@
             var n = await P.activeTrackNames();
             setText($("trackNames"), "V: " + (n.video.join(", ") || "—") + "  |  A: " +(n.audio.join(", ") || "—"));
             return "";
-        });
-    }
-
-    function newGroup() {
-        var name = String($("itemName").value || "").trim();
-        run(tr("Criando grupo"), async function () {
-            state.lib = L.addGroup(state.lib, name, state.lib.currentProfile);
-            await saveLib();
-            $("itemName").value = "";
-            render();
-            return tr("Grupo aleatório criado: {0}. Abra o Editar dos itens e escolha este grupo.", name);
-        });
-    }
-
-    function setGroup() {
-        var id = state.editingId;
-        var g = $("editGroup").value;
-        run(tr("Grupo"), async function () {
-            state.lib = L.updateItem(state.lib, id, { group: g });
-            await saveLib();
-            render();
-            return g ? tr("O item agora faz parte do grupo {0}.", groupName(g)) : tr("O item saiu do grupo.");
         });
     }
 
@@ -776,8 +684,7 @@
     function deleteItem() {
         var it = L.itemById(state.lib, state.editingId);
         if (!it) return;
-        ask(L.isRandom(it) ? tr("Apagar o grupo {0}? Os itens dele continuam na biblioteca.", it.name)
-                           : tr("Apagar o item {0}? O arquivo vai para a lixeira do Helmet Select.", it.name), function () {
+        ask(tr("Apagar o item {0}? O arquivo vai para a lixeira do Helmet Select.", it.name), function () {
             run(tr("Apagando"), async function () {
                 await trashItem(it);
                 state.lib = L.removeItem(state.lib, it.id);
@@ -858,7 +765,6 @@
                 var toItems = await F.sub(target, "itens");
                 for (var i = 0; i < state.lib.items.length; i++) {
                     var it = state.lib.items[i];
-                    if (L.isRandom(it)) continue;
                     var file = await F.child(cur.items, it.file);
                     if (!file) { log("AVISO: arquivo do item não encontrado: " + it.file); continue; }
                     count(it.file);
@@ -970,7 +876,6 @@
             var done = [], missing = 0;
             for (var i = 0; i < pkg.items.length; i++) {
                 var it = pkg.items[i];
-                if (L.isRandom(it)) { done.push(it); continue; }
                 status(tr("Exportando {0} ({1} de {2})…", it.name, i + 1, pkg.items.length));
                 var src = await F.child(f.items, it.file);
                 if (!src) { log("AVISO: arquivo do item não encontrado, ficou de fora: " + it.file); continue; }
@@ -989,7 +894,7 @@
                 } catch (e) { log("AVISO: " + it.name + " ficou de fora (" + e.message + ")"); }
             }
             pkg.items = done;
-            if (!done.some(function (x) { return !L.isRandom(x); })) throw new Error(tr("O perfil {0} está vazio.", p.name));
+            if (!done.length) throw new Error(tr("O perfil {0} está vazio.", p.name));
             await F.writeText(out, L.PACKAGE_FILE, JSON.stringify(pkg, null, 2));
             var msg = tr("Perfil exportado para {0} ({1} item(ns), com a mídia).", out.nativePath, done.length);
             if (missing) msg += " " + tr("{0} arquivo(s) de mídia não encontrado(s).", missing);
@@ -1011,7 +916,6 @@
             var lib = r.lib, ok = 0;
             for (var i = 0; i < r.added.length; i++) {
                 var it = r.added[i];
-                if (L.isRandom(it)) { ok++; continue; }
                 status(tr("Importando {0} ({1} de {2})…", it.name, i + 1, r.added.length));
                 var file = srcItems ? await F.child(srcItems, it.file) : null;
                 if (!file) { log("AVISO: faltando na pasta: " + it.file); lib = L.removeItem(lib, it.id); continue; }
@@ -1043,8 +947,6 @@
         try {
             var o = JSON.parse(window.localStorage.getItem(OPTS_KEY) || "{}");
             state.opts.insert = !!o.insert;
-            state.opts.vOffset = Math.max(0, Math.min(20, parseInt(o.vOffset, 10) || 0));
-            state.opts.aOffset = Math.max(0, Math.min(20, parseInt(o.aOffset, 10) || 0));
             state.opts.effects = !!o.effects;
             state.opts.fit = !!o.fit;
             state.opts.each = !!o.each;
@@ -1052,11 +954,6 @@
     }
     function saveOptions() {
         try { window.localStorage.setItem(OPTS_KEY, JSON.stringify(state.opts)); } catch (e) { /* só nesta sessão */ }
-    }
-    function readOffset(id, key) {
-        var n = parseInt(String($(id).value || "").trim(), 10);
-        state.opts[key] = isFinite(n) ? Math.max(0, Math.min(20, n)) : 0;
-        saveOptions();
     }
 
     // ---------- teclado (painel em foco) ----------
@@ -1085,7 +982,19 @@
     // dentro deste computador). O painel tenta se conectar a cada 5 s, sem avisar enquanto o
     // programa estiver fechado.
     var HELPER_URL = "ws://localhost:8787";
-    var helper = { ws: null, connected: false, timer: null };
+    // version: a do programa (chega no "hello"); waiting: pedidos de colar sem resposta ainda (id -> fn)
+    var helper = { ws: null, connected: false, timer: null, version: "", waiting: {}, nextId: 1 };
+    // Manda um pedido e espera a resposta { ok, why }. Nunca dá erro nem fica esperando para sempre.
+    function askHelper(msg) {
+        return new Promise(function (resolve) {
+            var id = msg.id = helper.nextId++;
+            var timer = setTimeout(function () { finish({ ok: false, why: "timeout" }); }, 6000);
+            function finish(r) { clearTimeout(timer); delete helper.waiting[id]; resolve(r); }
+            helper.waiting[id] = finish;
+            try { helper.ws.send(JSON.stringify(msg)); }
+            catch (e) { finish({ ok: false, why: "closed" }); }
+        });
+    }
     function connectHelper() {
         helper.timer = null;
         if (helper.ws) return;
@@ -1100,13 +1009,16 @@
         ws.onmessage = function (ev) {
             var m = L.parseHelperMessage(ev && ev.data);
             if (!m) return;
-            if (m.type === "hello") log("Helmet Select Hotkeys " + m.version);
+            if (m.type === "hello") { helper.version = m.version; log("Helmet Select Hotkeys " + m.version); }
+            if (m.type === "pasted" && helper.waiting[m.id]) helper.waiting[m.id](m);
             if (m.type === "hotkey") { log("Ctrl+Alt+" + m.n + " (Helmet Select Hotkeys)"); useHotkey(m.n); }
         };
         ws.onclose = function () {
             if (helper.connected) log(tr("Helmet Select Hotkeys desconectado. O painel tenta de novo sozinho."));
             helper.connected = false;
+            helper.version = "";
             helper.ws = null;
+            Object.keys(helper.waiting).forEach(function (id) { helper.waiting[id]({ ok: false, why: "closed" }); });
             retryHelper();
         };
         ws.onerror = function () { /* o onclose vem logo depois */ };
@@ -1211,8 +1123,6 @@
         on("btnDelete", "click", deleteItem);
         on("btnCopyMedia", "click", copyMediaForItem);
         on("btnSaveTracks", "click", saveTracks);
-        on("editGroup", "change", setGroup);
-        on("btnSaveTransition", "click", saveTransition);
         on("editPaste", "change", setPaste);
         on("btnReadTracks", "click", readTracks);
         on("btnCloseEditor", "click", function () { state.editingId = null; renderList(); renderEditor(); });
@@ -1243,7 +1153,6 @@
         on("btnSave", "click", saveSelection);
         on("itemName", "keydown", function (e) { if (e.key === "Enter") saveSelection(); });
         on("chipCopyMedia", "click", toggleCopyMedia);
-        on("btnNewGroup", "click", newGroup);
 
         // opções
         on("chipModeClips", "click", function () { state.opts.effects = false; saveOptions(); renderOptions(); });
@@ -1252,8 +1161,6 @@
         on("chipEach", "click", function () { state.opts.each = !state.opts.each; saveOptions(); renderOptions(); });
         on("chipOverwrite", "click", function () { state.opts.insert = false; saveOptions(); renderOptions(); });
         on("chipInsert", "click", function () { state.opts.insert = true; saveOptions(); renderOptions(); });
-        on("vOffset", "change", function () { readOffset("vOffset", "vOffset"); renderOptions(); });
-        on("aOffset", "change", function () { readOffset("aOffset", "aOffset"); renderOptions(); });
 
         // confirmação e log
         on("btnConfirmYes", "click", function () { var fn = state.confirm; closeConfirm(); if (fn) fn(); });

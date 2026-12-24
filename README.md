@@ -2,7 +2,7 @@
 
 **English** · [Português](README.pt-BR.md)
 
-Version **1.1.0** · **Premiere Pro 26.5 or later on Windows** · UXP panel. What changed is in [CHANGELOG.md](CHANGELOG.md) (Portuguese).
+Version **1.2.0** · **Premiere Pro 26.5 or later on Windows** · UXP panel. What changed is in [CHANGELOG.md](CHANGELOG.md) (Portuguese).
 
 A library of timeline selections you can reuse. Select clips in the timeline, click **Save selection**, and the clips come back later at the playhead with one click, with their effects and keyframes. Titles, adjustment layers, sound effects and lower thirds you build once can be used in every project.
 
@@ -21,14 +21,13 @@ Free and open source ([MIT license](LICENSE)).
 - **Shortcuts anywhere:** with the small **Helmet Select Hotkeys** program (it comes in the package), **Ctrl+Alt+1 to 9** work with Premiere in front, without clicking the panel. A Stream Deck can use them with a Hotkey action.
 - **When using an item:**
   - **Overwrite** or **Insert (push)**. Insert pushes every track, so nothing goes out of sync.
-  - **Move tracks up**, or a target track by name for each item.
+  - **Selected tracks:** the item goes in from the lowest video and audio tracks selected in the timeline, or on a target track by name set per item. With all or none selected, it stays on the tracks it was saved on.
   - **Fit to the next cut:** the item ends at the next cut in the timeline.
   - **On each selected clip:** the item goes in at every selected clip.
   - **Effects only (experimental):** copies only the item's effects onto the selected clips. Bezier keyframes are baked into linear ones that play the same motion.
 - **Select several:** mark many items and delete them at once.
 - **Open the items folder:** opens it in Explorer (Premiere asks for permission the first time).
 - **Clean the items folder / Empty the trash:** deleted items go to the Helmet Select trash. The first button moves leftovers no item uses (for example media that was in use when its item was deleted) to the trash; the second deletes the trash for good.
-- **Random group:** a group of items that picks a different one each time.
 - **Transitions:** see [Transitions](#transitions).
 - **Profiles:** separate libraries (for example, one per client), with export and import to share them.
 - **Library folder:** you choose where the library lives (it can be a synced cloud folder). The media can be referenced or copied into the library, so it travels with it.
@@ -61,6 +60,7 @@ A small program (about 45 KB) that stays near the clock.
 
 - With **Premiere Pro** in front, it catches **Ctrl+Alt+1 to 9** and sends the number to the panel. In any other program the keys work as usual.
 - The link is a WebSocket on `127.0.0.1:8787`. Nothing leaves your computer.
+- When an item goes in as a Whole sequence, it presses Premiere's copy and paste keys for you (**Ctrl+A**, **Ctrl+C** and **Ctrl+V** or **Ctrl+Shift+V**, and sometimes **Shift+3** to focus the timeline), only with Premiere in front. It uses the default shortcuts.
 - The panel connects by itself (it tries every 5 seconds). Its Log shows "Helmet Select Hotkeys connected".
 - Menu (right-click the icon): turn the hotkeys off or on, **Start with Windows**, **Language / Idioma**, **How it works**, **Open the log folder**, **Exit**.
 - Settings and log: `%LocalAppData%\Helmet Select Hotkeys`.
@@ -77,25 +77,25 @@ Premiere's panel API can't read the transitions of a clip, and it can't set the 
 
 The paste mode is chosen per item in **Edit**:
 
-- **Automatic** (recommended, the default): pastes clip by clip and recreates the transitions. If the item has an audio transition or one with custom settings, which the panel can't recreate, it **asks before pasting**: add it without them or open it in the Source Monitor (as in Whole sequence).
-  - On each selected clip, Fit to the next cut, Move tracks up, track by name and the transition chosen in Edit don't apply in the Source Monitor. The box says so when one of them is in use.
+- **Automatic** (recommended, the default): pastes clip by clip and recreates the transitions. If the item has an audio transition or one with custom settings, which the panel can't recreate, it **asks before pasting**: add it without them or add the Whole sequence.
+  - On each selected clip, Fit to the next cut and track by name don't apply in Whole sequence. The box says so when one of them is in use.
   - To skip the question for an item, choose Clip by clip or Whole sequence for it.
   - When there's no way to tell whether a transition is customized, it goes in with its default settings, and the Log records it.
 - **Clip by clip:** always recreates the transitions, with their default settings.
-- **Whole sequence:** the item opens in the **Source Monitor**, already marked and lined up with the playhead. Click the timeline and press **.** (Overwrite) or **,** (Insert). The clips come loose, with their transitions and all their settings. This works for transitions on adjustment layers too.
-  - The timeline button that inserts sequences as nests must be off.
-  - The source tracks the item uses must be patched on (the panel says which).
-
-In Automatic and Clip by clip, you can choose **a transition of your own** to go in instead of the item's: which one, how many frames, where (cuts, start, end…) and its alignment. To go back to the item's, choose **Use the item's own**.
+- **Whole sequence:** the panel opens the item's sequence, copies everything, goes back to yours and pastes at the playhead, with the **Overwrite** or **Insert** chosen in the panel. The clips come loose, with their transitions (video and audio) and all their settings. Only the tracks that have clips in the item are touched.
+  - **Helmet Select Hotkeys** 1.2.0 or later must be open: it presses the keys. Without it, the panel opens the item's sequence and says what to press. Don't touch the keyboard or mouse while the item goes in (a few seconds).
+  - The destination follows the tracks selected in the timeline, as in Clip by clip. One exception: with **all** of them selected, Premiere would paste on V1. If the item wasn't saved on V1, the panel doesn't paste and asks you to leave only the destination track selected, or none.
+  - Whatever was copied in Premiere is replaced by the item.
 
 **Which transitions the panel can check:** for now, Cross Dissolve, Roll, Glitch and VHS Damage (the `AE.AE_Impact_…` ones). The others are pasted the same way, but count as "can't tell" unless they have a clear sign (keyframes, a border or reverse). To add one, see the comment on the `STANDARD` table in `plugin/core/prproj.js`.
 
 ## Other limits
 
+- The API can't tell which tracks are selected; only the saved project can. So the panel **saves your project** each time an item is pasted (except in Clip by clip when the item has target tracks by name). In very large projects this takes a little longer.
 - Video and audio come in **unlinked**. The API has no way to link them. The pasted clips stay selected, so **Ctrl+L** links them.
 - Audio transitions aren't recreated: the API has no way to do it. Only Whole sequence can bring them; in Automatic, the panel asks before pasting.
 - Lumetri curves, LUTs and other "blob" settings can't be read by the API. **Effects only** skips them, but pasting the clips carries everything.
-- The first time an item is used in a project it is imported, so it takes a little longer, and undoing it takes one more Ctrl+Z.
+- Saving an item keeps its sequence in the **Helmet Select** bin of the project. The first time an item is used in another project it is imported, so it takes a little longer, and undoing it takes one more Ctrl+Z.
 - The clips and the transitions are separate Ctrl+Z steps. The panel says how many there are.
 
 ## Privacy
@@ -145,7 +145,7 @@ node tests\run-tests.js
 dotnet run --project atalhos-testes
 ```
 
-The first covers the part of the panel that doesn't depend on Premiere (`plugin\core\`): the library, profiles and packages, random groups, transitions, fit to the cut, the effect values and baked keyframes, the hotkeys messages and the translations. The second covers the hotkeys program (key filter, messages, settings). They don't replace testing inside Premiere.
+The first covers the part of the panel that doesn't depend on Premiere (`plugin\core\`): the library, profiles and packages, selected tracks, transitions, fit to the cut, the effect values and baked keyframes, the hotkeys messages and the translations. The second covers the hotkeys program (key filter, messages, settings). They don't replace testing inside Premiere.
 
 ## Code layout
 

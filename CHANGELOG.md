@@ -1,5 +1,12 @@
 # Novidades
 
+## 1.2.0
+
+- **Sequência inteira** não usa mais o Monitor de origem, que apagava o que estava nas faixas vazias do item. O painel agora copia a sequência do item e cola na sua, sozinho, com o **Sobrepor** ou **Inserir** escolhido e nas faixas selecionadas. As transições de vídeo e de áudio vêm junto. Quem aperta as teclas é o Helmet Select Hotkeys, que precisa estar aberto e atualizado para a 1.2.0. Sem ele, o painel diz o que apertar.
+- Os itens entram a partir das **faixas selecionadas na timeline** (V e A). Com todas ou nenhuma selecionada, ficam nas faixas em que foram salvos. O painel salva o projeto a cada uso para saber quais estão selecionadas. A faixa de destino pelo nome continua valendo primeiro.
+- Saíram o **Subir faixas**, o **Grupo aleatório** e a **transição escolhida no Editar**. As transições do próprio item continuam entrando. Grupos salvos somem da biblioteca; os itens deles ficam.
+- Ao salvar um item, a sequência dele fica na pasta **Helmet Select** do painel Projeto, em vez de ser apagada. Assim, usar o item no mesmo projeto não precisa importá-lo: essa importação chegou a travar o Premiere por alguns minutos.
+
 ## 1.1.0
 
 - As **transições de vídeo do item entram sozinhas**: o painel lê o arquivo do item e recria cada uma, com a duração e o alinhamento dela. Itens já salvos funcionam sem salvar de novo.

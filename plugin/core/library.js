@@ -4,30 +4,25 @@
 //
 // Biblioteca: { format: 1, profiles: [{ id, name, copyMedia }], items: [Item], currentProfile }
 // Item: { id, name, profileId, file, sequenceId, sequenceName, durationTicks, video, audio,
-//         hotkey (1–9 ou null), createdAt, media, mediaDir, videoTrack, audioTrack, kind, group }
-//   kind         = "clip" (um .prproj com a seleção) ou "random" (grupo aleatório: não tem arquivo;
-//                  a cada uso sorteia um dos itens do mesmo perfil que têm group = id dele)
-//   group        = id do grupo aleatório de que o item faz parte ("" = nenhum)
+//         hotkey (1–9 ou null), createdAt, media, mediaDir, videoTrack, audioTrack, paste, whole }
 //   paste        = modo de colar: "auto" (padrão: clipe a clipe, mas pergunta antes se isso for perder
 //                  alguma transição), "clips" (clipe a clipe, recriando as transições lidas do
-//                  .prproj) ou "whole" (Sequência inteira: o item abre no Monitor de origem
-//                  e a pessoa cola com . ou , trazendo as transições com todos os ajustes; o botão
-//                  de aninhamento da timeline precisa estar desligado). Veja decidePaste.
+//                  .prproj) ou "whole" (Sequência inteira: a sequência do item é copiada e colada com
+//                  as teclas do Premiere, com as transições e todos os ajustes). Veja decidePaste.
 //   whole        = true quando paste é "whole". É o campo que a versão 1.0.0 lê; numa biblioteca
 //                  antiga (sem paste), true vira "whole" e false vira "auto".
-//   transition   = { matchName, frames, where, align }: transição de vídeo escolhida no Editar, que
-//                  entra no lugar das do item. matchName "" = usar as do item. where: veja
-//                  TRANSITION_WHERE. align = setTransitionAlignment: 0 começa no corte, 0.5
-//                  centralizada (padrão do Premiere), 1 termina no corte.
 //   file         = nome do .prproj dentro da pasta "itens" (um item = um projeto pequeno)
 //   media        = true quando a mídia foi copiada para itens/<arquivo sem .prproj>_midia/
 //   mediaDir     = caminho completo dessa pasta na última vez que o .prproj foi religado a ela.
 //                  Se a biblioteca mudar de lugar (outra pasta, outro computador, importação),
 //                  o caminho atual fica diferente e o painel religa antes de usar.
-//   videoTrack / audioTrack = nome da faixa de destino ("" = usar "Subir faixas")
+//   videoTrack / audioTrack = nome da faixa de destino ("" = as faixas
+//                  selecionadas na timeline; veja targetOffset)
 //   sequenceId   = código (guid) da sequência DENTRO do .prproj do item. Ele muda quando a
 //                  sequência é importada, por isso o painel procura a
 //                  sequência importada pela "etiqueta" no nome (tagOf), não pelo código.
+// Até a 1.1.0 havia grupos aleatórios (kind "random", sem arquivo) e uma transição por item: ao ler
+// uma biblioteca ou um perfil exportado antigo, os grupos são descartados e o resto é ignorado.
 // Todas as funções devolvem uma biblioteca nova (não mexem na que receberam).
 (function (root, factory) {
     if (typeof module === "object" && module.exports) module.exports = factory();
@@ -36,7 +31,6 @@
     "use strict";
 
     var FORMAT = 1;
-    var RANDOM = "random";
     var PASTE_MODES = ["auto", "clips", "whole"];
 
     function clean(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim(); }
@@ -66,16 +60,15 @@
         var ids = {};
         profiles.forEach(function (p) { ids[p.id] = true; });
         var items = (Array.isArray(raw.items) ? raw.items : []).filter(function (it) {
-            return it && typeof it === "object" && clean(it.id) && clean(it.name) && (clean(it.file) || it.kind === RANDOM);
+            return it && typeof it === "object" && clean(it.id) && clean(it.name) && clean(it.file);
         }).map(function (it) {
             var hk = Number(it.hotkey);
-            var random = it.kind === RANDOM;
-            var paste = random ? "auto" : pasteMode(it);
+            var paste = pasteMode(it);
             return {
                 id: clean(it.id),
                 name: clean(it.name),
                 profileId: ids[it.profileId] ? it.profileId : profiles[0].id,
-                file: random ? "" : String(it.file),
+                file: String(it.file),
                 sequenceId: String(it.sequenceId || ""),
                 sequenceName: String(it.sequenceName || ""),
                 durationTicks: Number(it.durationTicks) || 0,
@@ -87,14 +80,10 @@
                 mediaDir: String(it.mediaDir || ""),
                 videoTrack: trackName(it.videoTrack),
                 audioTrack: trackName(it.audioTrack),
-                kind: random ? RANDOM : "clip",
-                group: random ? "" : clean(it.group),
                 paste: paste,
-                whole: paste === "whole",
-                transition: random ? noTransition() : readTransition(it.transition)
+                whole: paste === "whole"
             };
         });
-        fixGroups(items);
         var current = ids[raw.currentProfile] ? raw.currentProfile : profiles[0].id;
         return { format: FORMAT, profiles: profiles, items: items, currentProfile: current };
     }
@@ -200,7 +189,7 @@
             sequenceId: "", sequenceName: "", durationTicks: 0, video: 0, audio: 0,
             hotkey: null, createdAt: new Date().toISOString(),
             media: false, mediaDir: "", videoTrack: "", audioTrack: "",
-            kind: "clip", group: "", paste: "auto", whole: false, transition: noTransition()
+            paste: "auto", whole: false
         };
     }
 
@@ -208,7 +197,10 @@
     // O Helmet Select Hotkeys (pasta atalhos/) ouve Ctrl+Alt+1…9 com o Premiere na frente e manda
     // pela conexão local (ws://localhost:8787): {"type":"hotkey","n":3} ou
     // {"type":"hello","app":"Helmet Select Hotkeys","version":"…"}.
-    // Devolve { type: "hotkey", n } / { type: "hello", version } ou null (mensagem estranha).
+    // Também responde ao pedido de colar do painel ({"type":"paste","id":1,"key":"focus", "all",
+    // "copy", "overwrite" ou "insert"}) com {"type":"pasted","id":1,"ok":true/false,"why":"…"}.
+    // Devolve { type: "hotkey", n } / { type: "hello", version } / { type: "pasted", id, ok, why } ou
+    // null (mensagem estranha).
     function parseHelperMessage(text) {
         var m = null;
         try { m = JSON.parse(String(text || "")); } catch (e) { return null; }
@@ -218,7 +210,13 @@
             return Math.round(n) === n && n >= 1 && n <= 9 ? { type: "hotkey", n: n } : null;
         }
         if (m.type === "hello") return { type: "hello", version: String(m.version || "").slice(0, 20) };
+        if (m.type === "pasted") return { type: "pasted", id: Number(m.id) || 0, ok: m.ok === true, why: String(m.why || "").slice(0, 40) };
         return null;
+    }
+    // O programa de atalhos só sabe copiar e colar a partir da 1.2.0.
+    function helperCanPaste(version) {
+        var m = /^(\d+)\.(\d+)/.exec(String(version || ""));
+        return !!m && (Number(m[1]) > 1 || (Number(m[1]) === 1 && Number(m[2]) >= 2));
     }
 
     // ---------- modo de colar ----------
@@ -232,119 +230,37 @@
         var out = [];
         if (opts.each) out.push("each");
         if (opts.fit) out.push("fit");
-        if (opts.vOffset || opts.aOffset) out.push("offset");
         if (item.videoTrack || item.audioTrack) out.push("track");
         return out;
     }
 
     // Como colar o item. transitions: as lidas do .prproj (core/prproj.js), ou null se a leitura
     // falhou ou nem foi feita. audio: quantas transições de áudio o item tem. Devolve:
-    //   use     "clips" (clona os clipes), "whole" (Monitor de origem) ou "ask" (clipe a clipe
+    //   use     "clips" (clona os clipes), "whole" (copia e cola a sequência) ou "ask" (clipe a clipe
     //           perderia alguma coisa: o painel pergunta antes de colar)
-    //   source  de onde vêm as transições em "clips": "manual" (Editar) ou "file" (.prproj)
     //   reason  "mode" (o modo do item manda), "custom" (há transição personalizada), "audio" (há
-    //           transição de áudio, que a API não cria), "manual", "unread" (não deu para ler),
+    //           transição de áudio, que a API não cria), "unread" (não deu para ler),
     //           "unknown" (não dá para saber se é personalizada) ou "standard"
     //   custom, unknown   as transições de cada tipo
-    //   conflicts         com "ask", o que não vale no Monitor de origem (veja wholeConflicts;
-    //                     "manual" = a transição escolhida no Editar)
+    //   conflicts         com "ask", o que não vale na Sequência inteira (veja wholeConflicts)
     function decidePaste(item, opts, transitions, audio) {
         var mode = pasteMode(item);
-        var manual = !!(item.transition && item.transition.matchName);
         var of = function (kind) { return (transitions || []).filter(function (t) { return t.custom === kind; }); };
-        var d = { use: "clips", source: manual ? "manual" : "file", reason: "standard", custom: of("yes"), unknown: of("unknown"), conflicts: [] };
+        var d = { use: "clips", reason: "standard", custom: of("yes"), unknown: of("unknown"), conflicts: [] };
         if (mode !== "auto") { d.use = mode; d.reason = "mode"; return d; }
-        // a transição escolhida no Editar entra no lugar das do item: as personalizadas não contam
-        if (audio || (d.custom.length && !manual)) {
+        if (audio || d.custom.length) {
             d.use = "ask";
-            d.reason = d.custom.length && !manual ? "custom" : "audio";
-            d.conflicts = wholeConflicts(item, opts).concat(manual ? ["manual"] : []);
-        } else if (manual) d.reason = "manual";
+            d.reason = d.custom.length ? "custom" : "audio";
+            d.conflicts = wholeConflicts(item, opts);
+        }
         else if (!transitions) d.reason = "unread";
         else if (d.unknown.length) d.reason = "unknown";
         return d;
     }
 
-    // ---------- transição escolhida no item ----------
-    // where: "cuts" (nos cortes entre clipes do item), "start" (começo), "end" (fim),
-    //        "edges" (começo e fim), "all" (cortes, começo e fim)
-    var TRANSITION_WHERE = ["cuts", "start", "end", "edges", "all"];
-    var TRANSITION_ALIGN = [0, 0.5, 1];
-    function noTransition() { return { matchName: "", frames: 15, where: "cuts", align: 0.5 }; }
-    function readTransition(t) {
-        var out = noTransition();
-        if (!t || typeof t !== "object") return out;
-        out.matchName = clean(t.matchName).slice(0, 120);
-        var f = Math.round(Number(t.frames));
-        out.frames = f >= 1 && f <= 600 ? f : 15;
-        out.where = TRANSITION_WHERE.indexOf(t.where) >= 0 ? t.where : "cuts";
-        var al = Number(t.align);
-        out.align = TRANSITION_ALIGN.indexOf(al) >= 0 ? al : 0.5;
-        return out;
-    }
-
     // Nome para mostrar: "AE.ADBE Cross Dissolve New" -> "Cross Dissolve New".
     function transitionLabel(matchName) {
         return String(matchName || "").replace(/^AE\./, "").replace(/^ADBE /, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
-    }
-
-    // Onde entram as transições, nos clipes de VÍDEO do item. clips: [{ kind, track, start, end }].
-    // Devolve [{ index, toStart, single }]: index = clipe que recebe; toStart = no começo dele;
-    // single = só de um lado (false = no corte entre dois clipes).
-    function transitionSpots(clips, where, tol) {
-        tol = tol || 0;
-        var out = [];
-        var video = clips.map(function (c, i) { return { c: c, i: i }; }).filter(function (x) { return x.c.kind === "video"; });
-        function touching(a, b) { return a.c.track === b.c.track && Math.abs(a.c.end - b.c.start) <= tol; }
-        var cuts = where === "cuts" || where === "all";
-        var starts = where === "start" || where === "edges" || where === "all";
-        var ends = where === "end" || where === "edges" || where === "all";
-        video.forEach(function (b) {
-            var before = video.some(function (a) { return a !== b && touching(a, b); });
-            var after = video.some(function (c) { return c !== b && touching(b, c); });
-            if (before && cuts) out.push({ index: b.i, toStart: true, single: false });
-            if (!before && starts) out.push({ index: b.i, toStart: true, single: true });
-            if (!after && ends) out.push({ index: b.i, toStart: false, single: true });
-        });
-        return out;
-    }
-
-    // ---------- grupo aleatório ----------
-    function isRandom(it) { return !!it && it.kind === RANDOM; }
-
-    // Grupo novo (sem arquivo). Já entra na biblioteca.
-    function addGroup(lib, name, profileId) {
-        name = checkItemName(name);
-        if (!profileById(lib, profileId)) throw new Error("Perfil não encontrado.");
-        var out = copy(lib);
-        out.items.push({
-            id: newId("g"), name: name, profileId: profileId, file: "",
-            sequenceId: "", sequenceName: "", durationTicks: 0, video: 0, audio: 0,
-            hotkey: null, createdAt: new Date().toISOString(),
-            media: false, mediaDir: "", videoTrack: "", audioTrack: "",
-            kind: RANDOM, group: "", paste: "auto", whole: false, transition: noTransition()
-        });
-        return out;
-    }
-
-    function groupMembers(lib, groupId) {
-        return lib.items.filter(function (it) { return !isRandom(it) && it.group === groupId; });
-    }
-
-    // group só vale se apontar para um grupo do mesmo perfil.
-    function fixGroups(items) {
-        var groups = {};
-        items.forEach(function (it) { if (isRandom(it)) groups[it.id] = it.profileId; });
-        items.forEach(function (it) { if (it.group && groups[it.group] !== it.profileId) it.group = ""; });
-    }
-
-    // Sorteia um membro; evita repetir o último (lastId) quando há mais de um. rnd = Math.random.
-    function pickRandom(members, lastId, rnd) {
-        if (!members.length) return null;
-        var pool = members.length > 1 ? members.filter(function (m) { return m.id !== lastId; }) : members;
-        var r = (rnd || Math.random)();
-        var i = Math.min(pool.length - 1, Math.max(0, Math.floor(r * pool.length)));
-        return pool[i];
     }
 
     function addItem(lib, item) {
@@ -361,20 +277,9 @@
         if ("profileId" in changes) {
             if (!profileById(out, changes.profileId)) throw new Error("Perfil não encontrado.");
             if (it.profileId !== changes.profileId) {
-                if (isRandom(it)) throw new Error("Um grupo aleatório não muda de perfil. Crie outro no perfil novo.");
                 it.hotkey = null;   // o atalho é por perfil
-                it.group = "";      // o grupo também
             }
             it.profileId = changes.profileId;
-        }
-        if ("group" in changes) {
-            var g = clean(changes.group);
-            if (g) {
-                var grp = itemById(out, g);
-                if (isRandom(it)) throw new Error("Um grupo não entra em outro grupo.");
-                if (!isRandom(grp) || grp.profileId !== it.profileId) throw new Error("Grupo não encontrado neste perfil.");
-            }
-            it.group = g;
         }
         if ("hotkey" in changes) {
             var hk = changes.hotkey === null || changes.hotkey === "" ? null : Number(changes.hotkey);
@@ -388,22 +293,14 @@
         if ("videoTrack" in changes) it.videoTrack = trackName(changes.videoTrack);
         if ("audioTrack" in changes) it.audioTrack = trackName(changes.audioTrack);
         if ("paste" in changes) {
-            if (isRandom(it)) throw new Error("Um grupo aleatório não tem modo de colar próprio.");
             it.paste = pasteMode(changes);
             it.whole = it.paste === "whole";
-        }
-        if ("transition" in changes) {
-            if (isRandom(it)) throw new Error("Um grupo aleatório não tem transição própria.");
-            var f = Number(changes.transition && changes.transition.frames);
-            if (changes.transition && changes.transition.matchName && !(f >= 1 && f <= 600)) throw new Error("A duração da transição vai de 1 a 600 quadros.");
-            it.transition = readTransition(changes.transition);
         }
         if ("media" in changes) it.media = changes.media === true;
         if ("mediaDir" in changes) it.mediaDir = String(changes.mediaDir || "");
         return out;
     }
 
-    // Apagar um grupo não apaga os itens dele: eles só saem do grupo.
     function removeItem(lib, id) { return removeItems(lib, [id]).lib; }
 
     // Apaga vários de uma vez. Devolve a biblioteca nova e os itens que saíram (o painel manda os
@@ -414,7 +311,6 @@
         var out = copy(lib);
         var removed = out.items.filter(function (it) { return gone[it.id]; });
         out.items = out.items.filter(function (it) { return !gone[it.id]; });
-        out.items.forEach(function (it) { if (gone[it.group]) it.group = ""; });
         return { lib: out, removedItems: removed };
     }
 
@@ -425,7 +321,6 @@
     function orphanEntries(lib, names) {
         var used = {};
         lib.items.forEach(function (it) {
-            if (isRandom(it) || !it.file) return;
             used[String(it.file).toLowerCase()] = true;
             used[mediaFolderName(it).toLowerCase()] = true;
         });
@@ -519,6 +414,19 @@
         return -1;
     }
 
+    // ---------- faixas selecionadas na timeline ----------
+    // Quantas faixas o item anda para cair nas selecionadas: a faixa mais baixa dele vai para a mais
+    // baixa selecionada, e as outras mantêm a distância (como o Colar do Premiere).
+    //   tracks:  faixas dos clipes do item (de um tipo só: vídeo ou áudio)
+    //   targets: [true/false], uma por faixa da sequência
+    // Todas ou nenhuma selecionada não é uma escolha: o item fica nas faixas em que foi salvo.
+    // Devolve { offset, track (índice da faixa escolhida, ou null) }.
+    function targetOffset(tracks, targets) {
+        var first = (targets || []).indexOf(true);
+        if (!tracks.length || first < 0 || targets.indexOf(false) < 0) return { offset: 0, track: null };
+        return { offset: first - Math.min.apply(null, tracks), track: first };
+    }
+
     // ---------- exportar e importar perfis ----------
     // Uma pasta exportada tem helmet-select-perfil.json + itens/ (os .prproj e as pastas _midia).
     var PACKAGE_FILE = "helmet-select-perfil.json";
@@ -567,7 +475,6 @@
             out.items.push(c);
             added.push(c);
         });
-        fixGroups(out.items);
         return { lib: out, profile: p, added: added, skipped: skipped };
     }
 
@@ -660,19 +567,13 @@
         parsePackage: parsePackage,
         importPackage: importPackage,
         seconds: seconds,
-        RANDOM: RANDOM,
-        isRandom: isRandom,
-        addGroup: addGroup,
-        groupMembers: groupMembers,
-        pickRandom: pickRandom,
         nextCut: nextCut,
         placesFromSelection: placesFromSelection,
         fitPlan: fitPlan,
         parseHelperMessage: parseHelperMessage,
-        TRANSITION_WHERE: TRANSITION_WHERE,
-        TRANSITION_ALIGN: TRANSITION_ALIGN,
+        helperCanPaste: helperCanPaste,
+        targetOffset: targetOffset,
         decidePaste: decidePaste,
-        transitionLabel: transitionLabel,
-        transitionSpots: transitionSpots
+        transitionLabel: transitionLabel
     };
 });

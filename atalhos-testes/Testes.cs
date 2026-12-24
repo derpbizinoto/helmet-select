@@ -97,6 +97,18 @@ namespace HelmetSelect.Hotkeys.Tests
                 Eq("{\"type\":\"hello\",\"app\":\"Helmet Select Hotkeys\",\"version\":\"x\"}", Protocol.HelloMessage("\"x\\"));
             });
 
+            Test("pedido de colar do painel", () =>
+            {
+                var r = Protocol.ParsePaste("{\"type\":\"paste\",\"key\":\"insert\",\"id\":12}");
+                Eq(12, r.Id); Eq("insert", r.Key);
+                foreach (var key in new[] { "focus", "all", "copy", "overwrite" })
+                    Eq(key, Protocol.ParsePaste("{\"type\": \"paste\", \"id\": 3, \"key\": \"" + key + "\"}").Key);
+                foreach (var bad in new[] { null, "", "lixo", "{\"type\":\"hello\",\"id\":1,\"key\":\"insert\"}", "{\"type\":\"paste\",\"id\":1,\"key\":\"delete\"}", "{\"type\":\"paste\",\"key\":\"insert\"}" })
+                    Yes(Protocol.ParsePaste(bad) == null, "devia ignorar: " + bad);
+                Eq("{\"type\":\"pasted\",\"id\":3,\"ok\":true,\"why\":\"\"}", Protocol.PastedMessage(3, ""));
+                Eq("{\"type\":\"pasted\",\"id\":3,\"ok\":false,\"why\":\"front\"}", Protocol.PastedMessage(3, "front"));
+            });
+
             Test("painel de verdade: conecta, recebe oi e atalho, fecha", () => RealClient().Wait());
 
             Console.WriteLine();
@@ -121,6 +133,11 @@ namespace HelmetSelect.Hotkeys.Tests
                     Eq(1, bridge.Clients);
                     Eq(1, await bridge.Send(Protocol.HotkeyMessage(7)));
                     Eq("{\"type\":\"hotkey\",\"n\":7}", await Receive(ws, cts.Token));
+                    // pedido do painel e resposta (sem apertar tecla nenhuma aqui)
+                    bridge.OnText = m => Task.FromResult(Protocol.ParsePaste(m) == null ? null : Protocol.PastedMessage(Protocol.ParsePaste(m).Id, "front"));
+                    foreach (var m in new[] { "lixo", "{\"type\":\"paste\",\"key\":\"overwrite\",\"id\":5}" })
+                        await ws.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(m)), WebSocketMessageType.Text, true, cts.Token);
+                    Eq(Protocol.PastedMessage(5, "front"), await Receive(ws, cts.Token));
                     await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "tchau", cts.Token);
                     Eq(WebSocketState.Closed, ws.State);
                 }

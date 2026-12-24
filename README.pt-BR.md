@@ -2,7 +2,7 @@
 
 [English](README.md) · **Português**
 
-Versão **1.1.0** · **Premiere Pro 26.5 ou mais novo no Windows** · painel UXP. O que mudou está no [CHANGELOG.md](CHANGELOG.md).
+Versão **1.2.0** · **Premiere Pro 26.5 ou mais novo no Windows** · painel UXP. O que mudou está no [CHANGELOG.md](CHANGELOG.md).
 
 Uma biblioteca de seleções da timeline para reaproveitar. Selecione clipes na timeline, clique em **Salvar seleção**, e depois os clipes voltam no playhead com um clique, com os efeitos e os keyframes. Títulos, camadas de ajuste, efeitos sonoros e letterings que você monta uma vez servem para todos os projetos.
 
@@ -21,14 +21,13 @@ Gratuito e de código aberto ([licença MIT](LICENSE)).
 - **Atalhos em qualquer lugar:** com o programinha **Helmet Select Hotkeys** (vem no .zip), **Ctrl+Alt+1 a 9** funcionam com o Premiere na frente, sem clicar no painel. O Stream Deck pode usar esses atalhos com a ação Tecla de atalho (Hotkey).
 - **Ao usar um item:**
   - **Sobrepor** ou **Inserir (empurrar)**. O Inserir empurra todas as faixas, então nada sai de sincronia.
-  - **Subir faixas**, ou uma faixa de destino pelo nome, para cada item.
+  - **Faixas selecionadas:** o item entra a partir das faixas de vídeo e de áudio mais baixas selecionadas na timeline, ou numa faixa de destino pelo nome, definida em cada item. Com todas ou nenhuma selecionada, ele fica nas faixas em que foi salvo.
   - **Ajustar até o próximo corte:** o item termina no próximo corte da timeline.
   - **Em cada clipe selecionado:** o item entra em cada clipe selecionado.
   - **Só efeitos (experimental):** copia só os efeitos do item para os clipes selecionados. Keyframes Bézier são "assados" em keyframes lineares que fazem o mesmo movimento.
 - **Selecionar vários:** marque muitos itens e apague de uma vez.
 - **Abrir a pasta de itens:** abre no Explorador (o Premiere pede permissão na primeira vez).
 - **Limpar a pasta de itens / Esvaziar a lixeira:** itens apagados vão para a lixeira do Helmet Select. O primeiro botão manda para a lixeira os restos que nenhum item usa (por exemplo, a mídia que estava em uso quando o item foi apagado); o segundo apaga a lixeira de vez.
-- **Grupo aleatório:** um grupo de itens que sorteia um diferente a cada vez.
 - **Transições:** veja [Transições](#transições).
 - **Perfis:** bibliotecas separadas (por exemplo, uma por cliente), com exportar e importar para compartilhar.
 - **Pasta da biblioteca:** você escolhe onde a biblioteca fica (pode ser uma pasta sincronizada na nuvem). A mídia pode ficar referenciada ou ser copiada para dentro da biblioteca, para viajar junto.
@@ -61,6 +60,7 @@ Um programinha (uns 45 KB) que fica perto do relógio.
 
 - Com o **Premiere Pro** na frente, ele pega **Ctrl+Alt+1 a 9** e manda o número para o painel. Em qualquer outro programa, as teclas funcionam normalmente.
 - A conexão é um WebSocket em `127.0.0.1:8787`. Nada sai do seu computador.
+- Quando um item entra pela Sequência inteira, ele aperta por você as teclas de copiar e colar do Premiere (**Ctrl+A**, **Ctrl+C** e **Ctrl+V** ou **Ctrl+Shift+V**, e às vezes **Shift+3** para focar a timeline), só com o Premiere na frente. Usa os atalhos padrão.
 - O painel se conecta sozinho (tenta a cada 5 segundos). O Log dele mostra "Helmet Select Hotkeys conectado".
 - Menu (botão direito no ícone): desligar ou ligar os atalhos, **Iniciar com o Windows**, **Language / Idioma**, **Como funciona**, **Abrir a pasta do log**, **Sair**.
 - Configurações e log: `%LocalAppData%\Helmet Select Hotkeys`.
@@ -77,25 +77,25 @@ A API de painéis do Premiere não consegue ler as transições de um clipe, nem
 
 O modo de colar é escolhido por item no **Editar**:
 
-- **Automático** (recomendado, o padrão): cola clipe a clipe e recria as transições. Se o item tiver transição de áudio ou com ajustes personalizados, que o painel não consegue recriar, ele **pergunta antes de colar**: adicionar sem isso ou abrir no Monitor de origem (como na Sequência inteira).
-  - Em cada clipe selecionado, Ajustar até o corte, Subir faixas, faixa por nome e a transição escolhida no Editar não valem no Monitor de origem. A caixa avisa quando uma delas está em uso.
+- **Automático** (recomendado, o padrão): cola clipe a clipe e recria as transições. Se o item tiver transição de áudio ou com ajustes personalizados, que o painel não consegue recriar, ele **pergunta antes de colar**: adicionar sem isso ou adicionar a Sequência inteira.
+  - Em cada clipe selecionado, Ajustar até o corte e faixa por nome não valem na Sequência inteira. A caixa avisa quando uma delas está em uso.
   - Para não ver a pergunta num item, escolha Clipe a clipe ou Sequência inteira nele.
   - Quando não dá para saber se uma transição é personalizada, ela entra com os ajustes padrão, e o Log registra isso.
 - **Clipe a clipe:** sempre recria as transições, com os ajustes padrão delas.
-- **Sequência inteira:** o item abre no **Monitor de origem**, já marcado e alinhado com o playhead. Clique na timeline e aperte **.** (Sobrepor) ou **,** (Inserir). Os clipes entram soltos, com as transições e todos os ajustes delas. Funciona também com transições em camadas de ajuste.
-  - O botão da timeline que insere sequências como aninhamento precisa estar desligado.
-  - As faixas de origem que o item usa precisam estar ligadas (o painel diz quais).
-
-Em Automático e Clipe a clipe, você pode escolher **uma transição sua** para entrar no lugar das do item: qual, quantos quadros, onde (cortes, começo, fim…) e o alinhamento. Para voltar às do item, escolha **Usar as do item**.
+- **Sequência inteira:** o painel abre a sequência do item, copia tudo, volta para a sua e cola no playhead, com o **Sobrepor** ou **Inserir** escolhido. Os clipes entram soltos, com as transições (de vídeo e de áudio) e todos os ajustes delas. Só as faixas que têm clipes no item são tocadas.
+  - O **Helmet Select Hotkeys** 1.2.0 ou mais novo precisa estar aberto: é ele que aperta as teclas. Sem ele, o painel abre a sequência do item e diz o que apertar. Não mexa no teclado nem no mouse enquanto o item entra (uns segundos).
+  - O destino segue as faixas selecionadas na timeline, como no clipe a clipe. Exceção: com **todas** selecionadas, o Premiere colaria na V1. Se o item não foi salvo na V1, o painel não cola e pede para deixar só a faixa de destino, ou nenhuma.
+  - O que estava copiado no Premiere é trocado pelo item.
 
 **Quais transições o painel sabe conferir:** hoje, Cross Dissolve, Roll, Glitch e VHS Damage (as `AE.AE_Impact_…`). As outras são coladas do mesmo jeito, mas contam como "não dá para saber", a menos que tenham um sinal claro (keyframes, borda ou inversão). Para acrescentar uma, veja o comentário da tabela `STANDARD` em `plugin/core/prproj.js`.
 
 ## Outros limites
 
+- A API não diz quais faixas estão selecionadas; só o projeto salvo diz. Por isso o painel **salva o seu projeto** cada vez que um item é colado (menos no clipe a clipe quando o item tem faixas de destino pelo nome). Em projetos muito grandes, demora um pouco mais.
 - Vídeo e áudio entram **separados**. A API não tem como ligar os dois. Os clipes colados ficam selecionados, então o **Ctrl+L** liga.
 - Transições de áudio não são recriadas: a API não tem como. Só a Sequência inteira pode levá-las; no Automático, o painel pergunta antes de colar.
 - Curvas do Lumetri, LUTs e outros ajustes "blob" não podem ser lidos pela API. O **Só efeitos** pula esses ajustes, mas colar os clipes leva tudo.
-- Na primeira vez que um item é usado num projeto, ele é importado. Então demora um pouco mais, e desfazer pede mais um Ctrl+Z.
+- Ao salvar um item, a sequência dele fica na pasta **Helmet Select** do projeto. Na primeira vez que o item é usado em outro projeto, ele é importado. Então demora um pouco mais, e desfazer pede mais um Ctrl+Z.
 - Os clipes e as transições são passos separados do Ctrl+Z. O painel diz quantos são.
 
 ## Privacidade
@@ -145,7 +145,7 @@ node tests\run-tests.js
 dotnet run --project atalhos-testes
 ```
 
-O primeiro cobre a parte do painel que não depende do Premiere (`plugin\core\`): a biblioteca, perfis e pacotes, grupos aleatórios, transições, ajustar até o corte, os valores dos efeitos e os keyframes assados, as mensagens dos atalhos e as traduções. O segundo cobre o programinha (filtro das teclas, mensagens, configurações). Eles não substituem o teste dentro do Premiere.
+O primeiro cobre a parte do painel que não depende do Premiere (`plugin\core\`): a biblioteca, perfis e pacotes, faixas selecionadas, transições, ajustar até o corte, os valores dos efeitos e os keyframes assados, as mensagens dos atalhos e as traduções. O segundo cobre o programinha (filtro das teclas, mensagens, configurações). Eles não substituem o teste dentro do Premiere.
 
 ## Organização do código
 

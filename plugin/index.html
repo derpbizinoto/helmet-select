@@ -66,14 +66,6 @@
                     <span class="edit-label">Atalho</span>
                     <select id="editHotkey" class="input field"></select>
                 </div>
-                <div class="edit-row" id="rowMembers">
-                    <span class="edit-label">Itens do grupo</span>
-                    <span class="preview" id="editMembers"></span>
-                </div>
-                <div class="edit-row" id="rowGroup">
-                    <span class="edit-label">Grupo aleatório</span>
-                    <select id="editGroup" class="input field"></select>
-                </div>
                 <div class="edit-row" id="rowMedia">
                     <span class="edit-label">Mídia</span>
                     <span class="preview" id="editMedia"></span>
@@ -94,25 +86,7 @@
                 </div>
                 <div class="edit-row" id="rowPasteHint">
                     <span class="edit-label"></span>
-                    <span class="preview">Automático: os clipes entram um a um e o painel recria as transições do item. Se o item tiver transição de áudio ou com ajustes personalizados, ele pergunta antes de colar. Clipe a clipe: sempre um a um, com as transições nos ajustes padrão. Sequência inteira: abre o item no Monitor de origem, você cola com . (Sobrepor) ou , (Inserir) e as transições vêm com todos os ajustes. Nesse caso, deixe desligado o botão da timeline que insere sequências como aninhamento.</span>
-                </div>
-                <div class="edit-row" id="rowTransition">
-                    <span class="edit-label">Transição</span>
-                    <select id="editTransition" class="input field"></select>
-                </div>
-                <div class="edit-row" id="rowTransitionOpts">
-                    <span class="edit-label">Duração (quadros)</span>
-                    <input id="editTransFrames" class="input field" type="number" min="1" max="600" step="1" />
-                    <select id="editTransWhere" class="input field"></select>
-                    <div role="button" id="btnSaveTransition" class="btn btn-secondary btn-sm">Salvar transição</div>
-                </div>
-                <div class="edit-row" id="rowTransitionAlign">
-                    <span class="edit-label">Alinhamento no corte</span>
-                    <select id="editTransAlign" class="input field"></select>
-                </div>
-                <div class="edit-row" id="rowTransitionHint">
-                    <span class="edit-label"></span>
-                    <span class="preview">Usar as do item: o painel recria as transições lidas do item. Se você escolher uma aqui, ela entra no lugar das do item.</span>
+                    <span class="preview">Automático: os clipes entram um a um e o painel recria as transições do item. Se o item tiver transição de áudio ou com ajustes personalizados, ele pergunta antes de colar. Clipe a clipe: sempre um a um, com as transições nos ajustes padrão. Sequência inteira: a sequência do item é copiada e colada com as teclas do Premiere, com Sobrepor ou Inserir, e as transições vêm com todos os ajustes. Precisa do Helmet Select Hotkeys aberto. O que estava copiado no Premiere é trocado.</span>
                 </div>
                 <div class="edit-row" id="rowReadTracks">
                     <span class="edit-label"></span>
@@ -147,10 +121,6 @@
                 <span class="field-label" id="copyMediaState"></span>
             </div>
             <div class="hint">Copiar mídia junto: os vídeos e áudios do item são copiados para a pasta da biblioteca. Ocupa mais espaço, mas o item funciona em outro computador. Vale para o perfil escolhido.</div>
-            <div class="row-tools">
-                <div role="button" id="btnNewGroup" class="btn btn-secondary btn-sm">Criar grupo aleatório</div>
-            </div>
-            <div class="hint">Grupo aleatório: usa o nome acima. A cada uso, ele sorteia um dos itens do grupo (bom para variar efeitos sonoros). Para pôr um item no grupo, abra o Editar do item.</div>
         </section>
 
         <!-- ================= opções ================= -->
@@ -176,14 +146,8 @@
                     <div role="button" id="chipInsert" class="chip">Inserir (empurrar)</div>
                 </div>
             </div>
-            <div class="row-tools">
-                <span class="field-label">Subir faixas</span>
-                <span class="field-label">V</span>
-                <input id="vOffset" class="input num" type="number" min="0" max="20" />
-                <span class="field-label">A</span>
-                <input id="aOffset" class="input num" type="number" min="0" max="20" />
-            </div>
-            <div class="hint">Sobrepor: os clipes entram por cima do que estiver lá. Inserir: tudo o que está depois do ponto anda para a direita, em todas as faixas (um clipe cortado pelo ponto não é dividido: o item cobre um pedaço dele). Subir faixas: 1 coloca tudo uma faixa acima.</div>
+            <div class="hint">Sobrepor: os clipes entram por cima do que estiver lá. Inserir: tudo o que está depois do ponto anda para a direita, em todas as faixas (um clipe cortado pelo ponto não é dividido: o item cobre um pedaço dele).</div>
+            <div class="hint">Faixas: o item entra a partir da faixa de vídeo e da faixa de áudio mais baixas que estiverem selecionadas na timeline (V1, V2… e A1, A2…). Com todas ou nenhuma selecionada, ele fica nas faixas em que foi salvo. Para saber quais estão selecionadas, o painel salva o seu projeto a cada uso.</div>
         </section>
 
         <!-- ================= perfis ================= -->
@@ -235,12 +199,12 @@
 
     </main>
 
-    <!-- o item só abre por inteiro no Monitor de origem: a pessoa escolhe antes de colar -->
+    <!-- clipe a clipe perderia alguma transição: a pessoa escolhe antes de colar -->
     <div class="paste-box" id="pasteBox">
         <div class="paste-title" id="pasteTitle"></div>
         <div class="paste-text" id="pasteText"></div>
         <div class="action-row">
-            <div role="button" id="btnPasteSource" class="btn btn-primary btn-sm">Abrir no Monitor de origem</div>
+            <div role="button" id="btnPasteSource" class="btn btn-primary btn-sm">Adicionar a sequência inteira</div>
             <div role="button" id="btnPasteClips" class="btn btn-secondary btn-sm"></div>
             <div role="button" id="btnPasteCancel" class="btn btn-ghost btn-sm">Cancelar</div>
         </div>

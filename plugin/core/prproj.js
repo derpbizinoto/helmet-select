@@ -409,6 +409,41 @@
         return out;
     }
 
+    // ---------- faixas selecionadas ----------
+    // A API não diz quais faixas estão selecionadas na timeline, mas o projeto salvo diz: cada faixa
+    // tem <MZ.TrackTargeted>1</MZ.TrackTargeted>. O projeto da pessoa pode ser enorme: em vez de
+    // percorrer tudo, vai direto aos objetos da sequência pelos códigos deles.
+    // Devolve { video: [true/false], audio: [true/false] }, uma por faixa.
+    var MAX_PROJECT = 400 * 1024 * 1024;
+    function readTargets(data, sequenceGuid, opts) {
+        var xml = toText(data, (opts && opts.maxBytes) || MAX_PROJECT);
+        function object(tag, attr, id) {
+            var from = id ? xml.indexOf("<" + tag + " " + attr + "=\"" + id + "\"") : -1;
+            var end = from < 0 ? -1 : xml.indexOf("</" + tag + ">", from);
+            return end < 0 ? null : readNode(xml, from, end + tag.length + 3);
+        }
+        var guid = String(sequenceGuid || "").replace(/[{}]/g, "");
+        var seq = object("Sequence", "ObjectUID", guid) || object("Sequence", "ObjectUID", guid.toLowerCase());
+        if (!seq) throw new Error("A sequência aberta não está no projeto salvo.");
+        function targets(kind) {
+            var out = [];
+            kids(dig(seq, "TrackGroups"), "TrackGroup").forEach(function (g) {
+                var ref = dig(g, "Second");
+                var group = ref && object(kind + "TrackGroup", "ObjectID", ref.attrs.ObjectRef);
+                kids(dig(group, "TrackGroup/Tracks"), "Track").forEach(function (t, i) {
+                    var track = object(kind + "ClipTrack", "ObjectUID", t.attrs.ObjectURef);
+                    var on = textOf(track, "ClipTrack/Track/Node/Properties/MZ.TrackTargeted");
+                    out[has(t.attrs, "Index") ? Number(t.attrs.Index) : i] = on === "1" || on === "true";
+                });
+            });
+            for (var k = 0; k < out.length; k++) out[k] = out[k] === true;
+            return out;
+        }
+        var r = { video: targets("Video"), audio: targets("Audio") };
+        if (!r.video.length && !r.audio.length) throw new Error("A sequência aberta não está no projeto salvo.");
+        return r;
+    }
+
     // ---------- onde cada transição entra ----------
     // Diferença entre a origem dos tempos da API e a do arquivo. 0 quando as duas contam do mesmo
     // ponto; null quando os clipes não batem (a sequência importada foi mudada depois de salva).
@@ -496,6 +531,7 @@
         STANDARD: STANDARD,
         toText: toText,
         read: read,
+        readTargets: readTargets,
         classify: classify,
         timeOffset: timeOffset,
         snapAlign: snapAlign,
